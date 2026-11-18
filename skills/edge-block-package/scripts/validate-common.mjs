@@ -87,7 +87,27 @@ export const assertBlockBasics = (block, file, { themeId, allowedTags = null, de
     assert.ok(contentTags.size >= 1 && contentTags.size <= 2, `${file}: a block needs one or two content tags (Quick Picks not counted); it has ${contentTags.size}`)
   }
   for (const [name, input] of Object.entries(block.schema)) validateInput(input, `${file}.schema.${name}`)
-  assert.doesNotMatch(block.template, /<script\b/i, `${file}: script tags are not supported`)
+  // One scoped inline script is allowed (template-v2-contract.md, Behavior):
+  // no src, run immediately, scoped through document.currentScript.
+  const scripts = [...block.template.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  assert.ok(scripts.length <= 1, `${file}: at most one inline script per block`)
+  for (const [, attrs, body] of scripts) {
+    assert.doesNotMatch(attrs, /\bsrc\s*=/i, `${file}: no external scripts`)
+    assert.doesNotMatch(body, /DOMContentLoaded/, `${file}: block scripts run once per route; never wait for DOMContentLoaded`)
+    assert.match(body, /document\.currentScript/, `${file}: scope the script to its block through document.currentScript`)
+  }
+  // Sticky headers (chrome-and-helpers.md): the runtime pins cms-nav-main, so
+  // it holds every bar that stays on screen and carries the background, and
+  // the row's height comes only from the top/scrolled row classes.
+  if (/\bcms-nav-sticky\b/.test(block.template)) {
+    const classOf = hook => (new RegExp(`class="([^"]*\\b${hook}\\b[^"]*)"`).exec(block.template) || [])[1]
+    const main = classOf('cms-nav-main')
+    assert.ok(main, `${file}: a cms-nav-sticky header needs a cms-nav-main element (the part the runtime pins)`)
+    assert.match(main, /(^|\s)bg-/, `${file}: cms-nav-main needs its own background class (bg-surface, or bg-transparent when the original is see-through); the root's background doesn't travel with the pinned bar`)
+    const row = classOf('cms-nav-layout')
+    if (row && /data-cms-nav-(top|scrolled)-row-class/.test(block.template))
+      assert.doesNotMatch(row, /(^|\s)([a-z]+:)?(h|min-h)-/, `${file}: keep height classes off cms-nav-layout; the top/scrolled row classes set them (a static height overrides the scrolled one)`)
+  }
   assert.doesNotMatch(block.template, /\s(?:v-if|v-for|v-model|@click|onclick)\s*=/i, `${file}: Vue directives and inline handlers are not supported`)
   assert.doesNotMatch(block.template, /(?<!\{)\{\{#if\s/i, `${file}: conditions require triple braces and JSON`)
   assert.doesNotMatch(block.template, /ld\+json/, `${file}: no JSON-LD inside blocks`)

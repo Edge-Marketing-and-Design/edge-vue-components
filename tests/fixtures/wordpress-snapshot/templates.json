@@ -1,0 +1,261 @@
+{
+ "items": [
+  {
+   "source": "elementor",
+   "id": 4,
+   "title": "Default Kit",
+   "templateType": "kit",
+   "conditions": [],
+   "pageSettings": {
+    "system_colors": [
+     {
+      "_id": "primary",
+      "title": "Primary",
+      "color": "#1E3A5F"
+     },
+     {
+      "_id": "secondary",
+      "title": "Secondary",
+      "color": "#EEF4F8"
+     },
+     {
+      "_id": "text",
+      "title": "Text",
+      "color": "#2B2B2B"
+     },
+     {
+      "_id": "accent",
+      "title": "Accent",
+      "color": "#E07A5F"
+     }
+    ],
+    "custom_colors": [
+     {
+      "_id": "c1a2b3c",
+      "title": "Sand",
+      "color": "#F4E9D8"
+     }
+    ],
+    "system_typography": [
+     {
+      "_id": "primary",
+      "title": "Primary",
+      "typography_typography": "custom",
+      "typography_font_family": "Playfair Display",
+      "typography_font_weight": "600"
+     },
+     {
+      "_id": "text",
+      "title": "Text",
+      "typography_typography": "custom",
+      "typography_font_family": "Inter",
+      "typography_font_weight": "400"
+     }
+    ],
+    "container_width": {
+     "unit": "px",
+     "size": 1140
+    },
+    "viewport_mobile": 767,
+    "viewport_tablet": 1024
+   },
+   "data": null,
+   "modified": "2026-11-18T14:14:14+00:00"
+  },
+  {
+   "source": "elementor",
+   "id": 21,
+   "title": "Header",
+   "templateType": "header",
+   "conditions": [
+    "include/general"
+   ],
+   "pageSettings": {},
+   "data": [
+    {
+     "id": "83e18d1",
+     "elType": "section",
+     "settings": [],
+     "elements": [
+      {
+       "id": "2ca6e00",
+       "elType": "column",
+       "settings": {
+        "_column_size": 100
+       },
+       "elements": [
+        {
+         "id": "3200835",
+         "elType": "widget",
+         "widgetType": "theme-site-logo",
+         "settings": [],
+         "elements": []
+        },
+        {
+         "id": "170cf89",
+         "elType": "widget",
+         "widgetType": "nav-menu",
+         "settings": {
+          "menu": "main"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "modified": "2026-11-18T14:14:15+00:00"
+  },
+  {
+   "source": "elementor",
+   "id": 22,
+   "title": "Footer",
+   "templateType": "footer",
+   "conditions": [
+    "include/general"
+   ],
+   "pageSettings": {},
+   "data": [
+    {
+     "id": "37782cc",
+     "elType": "section",
+     "settings": [],
+     "elements": [
+      {
+       "id": "29fc28b",
+       "elType": "column",
+       "settings": {
+        "_column_size": 100
+       },
+       "elements": [
+        {
+         "id": "48c1f31",
+         "elType": "widget",
+         "widgetType": "text-editor",
+         "settings": {
+          "editor": "<p>\u00a9 Riverbend Dental</p>"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "modified": "2026-11-18T14:14:15+00:00"
+  },
+  {
+   "source": "blocks",
+   "id": "twentytwentyfive//header-large-title",
+   "title": "Header with large title",
+   "templateType": "header",
+   "conditions": [],
+   "blocks": [
+    {
+     "name": "core/pattern",
+     "attrs": {
+      "slug": "twentytwentyfive/header-large-title"
+     },
+     "html": "",
+     "innerBlocks": []
+    }
+   ],
+   "modified": null
+  },
+  {
+   "source": "blocks",
+   "id": "twentytwentyfive//header",
+   "title": "Header",
+   "templateType": "header",
+   "conditions": [],
+   "blocks": [
+    {
+     "name": "core/pattern",
+     "attrs": {
+      "slug": "twentytwentyfive/header"
+     },
+     "html": "",
+     "innerBlocks": []
+    }
+   ],
+   "modified": null
+  },
+  {
+   "source": "blocks",
+   "id": "twentytwentyfive//vertical-header",
+   "title": "Vertical site header",
+   "templateType": "header",
+   "conditions": [],
+   "blocks": [
+    {
+     "name": "core/pattern",
+     "attrs": {
+      "slug": "twentytwentyfive/vertical-header"
+     },
+     "html": "",
+     "innerBlocks": []
+    }
+   ],
+   "modified": null
+  },
+  {
+   "source": "blocks",
+   "id": "twentytwentyfive//footer-columns",
+   "title": "Footer Columns",
+   "templateType": "footer",
+   "conditions": [],
+   "blocks": [
+    {
+     "name": "core/pattern",
+     "attrs": {
+      "slug": "twentytwentyfive/footer-columns"
+     },
+     "html": "",
+     "innerBlocks": []
+    }
+   ],
+   "modified": null
+  },
+  {
+   "source": "blocks",
+   "id": "twentytwentyfive//footer-newsletter",
+   "title": "Footer Newsletter",
+   "templateType": "footer",
+   "conditions": [],
+   "blocks": [
+    {
+     "name": "core/pattern",
+     "attrs": {
+      "slug": "twentytwentyfive/footer-newsletter"
+     },
+     "html": "",
+     "innerBlocks": []
+    }
+   ],
+   "modified": null
+  },
+  {
+   "source": "blocks",
+   "id": "twentytwentyfive//footer",
+   "title": "Footer",
+   "templateType": "footer",
+   "conditions": [],
+   "blocks": [
+    {
+     "name": "core/pattern",
+     "attrs": {
+      "slug": "twentytwentyfive/footer"
+     },
+     "html": "",
+     "innerBlocks": []
+    }
+   ],
+   "modified": null
+  }
+ ]
+}

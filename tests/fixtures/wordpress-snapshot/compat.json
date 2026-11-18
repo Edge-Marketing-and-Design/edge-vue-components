@@ -1,0 +1,100 @@
+{
+ "format": 1,
+ "plugin": "0.2.0",
+ "wordpress": "7.1.4",
+ "theme": {
+  "name": "Twenty Twenty-Five",
+  "template": "twentytwentyfive",
+  "stylesheet": "twentytwentyfive"
+ },
+ "elementor": {
+  "version": "4.4.1",
+  "pro": null,
+  "layout": "mixed"
+ },
+ "divi": null,
+ "diviModules": [],
+ "builders": {
+  "elementor": 5,
+  "divi": 0,
+  "gutenberg": 5,
+  "classic": 3
+ },
+ "widgets": {
+  "heading": 7,
+  "text-editor": 6,
+  "image": 3,
+  "icon-box": 3,
+  "image-box": 2,
+  "form": 1,
+  "google_maps": 1,
+  "social-icons": 1,
+  "icon-list": 1,
+  "video": 1,
+  "counter": 1,
+  "spacer": 1,
+  "divider": 1,
+  "button": 1,
+  "testimonial": 1,
+  "image-carousel": 1,
+  "posts": 1,
+  "shortcode": 1,
+  "ha-card": 1,
+  "theme-site-logo": 1,
+  "nav-menu": 1
+ },
+ "shortcodes": {
+  "gallery": 1
+ },
+ "features": [
+  {
+   "kind": "events",
+   "name": "The Events Calendar",
+   "plugin": "the-events-calendar",
+   "version": "0.0.1"
+  }
+ ],
+ "addonPacks": [],
+ "formPlugins": [],
+ "acf": null,
+ "customPostTypes": [
+  {
+   "name": "e-floating-buttons",
+   "label": "Floating Elements",
+   "published": 0
+  },
+  {
+   "name": "team_member",
+   "label": "Team",
+   "published": 2
+  }
+ ],
+ "comments": {
+  "approved": 2,
+  "open": true
+ },
+ "counts": {
+  "post": 4,
+  "page": 7,
+  "e-floating-buttons": 0,
+  "team_member": 2
+ },
+ "media": 4,
+ "activePlugins": [
+  {
+   "folder": "edge-wp-export",
+   "name": "Edge CMS Export",
+   "version": "0.2.0"
+  },
+  {
+   "folder": "elementor",
+   "name": "Elementor",
+   "version": "4.4.1"
+  },
+  {
+   "folder": "the-events-calendar",
+   "name": "The Events Calendar (test stand-in)",
+   "version": "0.0.1"
+  }
+ ]
+}

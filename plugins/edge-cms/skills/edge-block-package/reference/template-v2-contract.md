@@ -131,14 +131,42 @@ JSON until a source of truth is supplied.
 - Keep utility class names literal; do not assemble class fragments through
   placeholders.
 
+## Behavior: helpers first, then a scoped inline script
+
+Use the CMS runtime helpers for the behavior they cover, exactly as the
+renderer guide's "Client helper contracts" specify (`cms_contract` kind
+`renderer`): carousels and sliders (`data-carousel`), navigation including
+sticky and shrinking headers (`cms-nav-*`), forms (`cms-form`), scroll reveal
+(`sr`). For behavior no helper covers (tabs that switch on hover, a
+before/after toggle, a counter), a block may carry one inline `<script>` after
+its root element. The public renderer runs inline block scripts once per
+route, on first load and after client navigation; the Hub validates them
+(`script.syntax`, `script.dom-content-loaded-only`). Write them so they work
+there:
+
+- Run immediately; never wait for `DOMContentLoaded` (it has already fired).
+- Scope to the block's own markup: `document.currentScript.previousElementSibling`,
+  checked with `matches('[data-your-block]')`. Never query the whole document.
+- Guard against running twice on the same element
+  (`if (root.dataset.ready === 'true') return; root.dataset.ready = 'true'`).
+- No external libraries, no network calls, no globals; keep it short.
+- Render a sensible state without the script (the Hub preview does not run
+  it): all panels visible, the first item shown, nothing hidden that the
+  script alone reveals.
+- Toggle state with attributes (`data-active`, `hidden`, `aria-selected`) and
+  literal utility classes keyed to them (`data-[active=true]:bg-accent`).
+- Keep it accessible: real buttons, keyboard and focus support, ARIA roles
+  for tabs and disclosures.
+
 ## Prohibited output
 
 Do not emit:
 
-- `<script>` tags;
+- `<script>` tags beyond the one scoped inline script described above, and
+  never a `src` script or a script that waits for `DOMContentLoaded`;
 - Vue directives (`v-if`, `v-for`, `v-model`, `@click`);
 - JSX or React component syntax;
-- inline event handlers such as `onclick`;
+- inline event handlers such as `onclick` (bind them in the scoped script);
 - unapproved external JavaScript dependencies;
 - Firebase SDK access;
 - a Vue override disguised as a Template v2 block.

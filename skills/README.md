@@ -11,6 +11,7 @@ Codex.
 | `edge-figma-design` | Plan a whole site from its copy and an anchor design, draw it in Figma for designer review, and sync CMS block changes back to Figma |
 | `edge-site-setup` | Set up a new site to the standard in its `site-standards.json`: one round of questions, then theme, site, settings, menus, pages, chrome, SEO, images and forms, checked |
 | `edge-site-launch` | Launch a site: pre-launch checks, the person's launch steps (domain, DNS, publish, analytics, MyStats), post-launch checks and a launch report (`launch-standards.json`) |
+| `edge-wordpress-to-site` | Rebuild any website (WordPress with Elementor, Divi 4/5, the block editor or any builder, or any site by crawling) as a draft site, converting everything: Edge CMS Export plugin import code or crawl, snapshot, converters, theme, block library from repeated sections, pages, posts, custom post types, menus, forms, SEO, redirects |
 | `edge-skill-impact` | Find and fix the documents a code change made wrong, through `knowledge-map.json`; the backstop is `edge/tests/skillImpact.test.mjs` |
 
 Each skill opens with the block vocabulary and a step 0 that receives the data

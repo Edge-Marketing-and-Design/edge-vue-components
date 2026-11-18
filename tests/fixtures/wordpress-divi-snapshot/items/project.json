@@ -1,0 +1,37 @@
+[
+ {
+  "id": 15,
+  "type": "project",
+  "slug": "new-exam-room",
+  "title": "New exam room",
+  "link": "http://127.0.0.1:9400/project/new-exam-room/",
+  "path": "/project/new-exam-room/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:22+00:00",
+  "modified": "2026-11-18T13:59:22+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "<p>We renovated.</p>",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": null,
+  "builder": "classic",
+  "language": null,
+  "restricted": false,
+  "product": null
+ }
+]

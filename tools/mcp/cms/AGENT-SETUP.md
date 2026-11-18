@@ -145,7 +145,8 @@ Working means all of these:
   plus `chrome-devtools`. No `edge-cms` and no claude.ai CMS connector.
 - The skills include `edge-block-package`, `edge-design-to-site`,
   `edge-figma-design`, `edge-site-launch`, `edge-site-setup`,
-  `edge-skill-impact` and `vue-to-block-migrator`, each once, with no
+  `edge-skill-impact`, `edge-wordpress-to-site` and `vue-to-block-migrator`,
+  each once, with no
   `edge-cms:` prefix.
 - `cms_agent_organizations` returns `ok: true` with the person's
   organizations, which shows the Hub connection works.

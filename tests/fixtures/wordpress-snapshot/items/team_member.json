@@ -1,0 +1,84 @@
+[
+ {
+  "id": 19,
+  "type": "team_member",
+  "slug": "dr-ana-ruiz",
+  "title": "Dr. Ana Ruiz",
+  "link": "http://127.0.0.1:9400/team/dr-ana-ruiz/",
+  "path": "/team/dr-ana-ruiz/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": {
+   "id": 7,
+   "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+   "alt": "Alt text for team-photo"
+  },
+  "terms": [],
+  "contentRaw": "<p>Bio of Dr. Ana Ruiz</p>",
+  "meta": {
+   "role": "Founder"
+  },
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": null,
+  "builder": "classic",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 20,
+  "type": "team_member",
+  "slug": "dr-sam-lee",
+  "title": "Dr. Sam Lee",
+  "link": "http://127.0.0.1:9400/team/dr-sam-lee/",
+  "path": "/team/dr-sam-lee/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": {
+   "id": 7,
+   "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+   "alt": "Alt text for team-photo"
+  },
+  "terms": [],
+  "contentRaw": "<p>Bio of Dr. Sam Lee</p>",
+  "meta": {
+   "role": "Pediatric dentist"
+  },
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": null,
+  "builder": "classic",
+  "language": null,
+  "restricted": false,
+  "product": null
+ }
+]

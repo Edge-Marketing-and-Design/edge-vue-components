@@ -1,0 +1,52 @@
+[
+ {
+  "id": 1,
+  "type": "post",
+  "slug": "hello-world",
+  "title": "Hello world!",
+  "link": "http://127.0.0.1:9400/hello-world/",
+  "path": "/hello-world/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:19+00:00",
+  "modified": "2026-11-18T13:59:19+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": {
+   "category": [
+    {
+     "id": 1,
+     "name": "Uncategorized",
+     "slug": "uncategorized"
+    }
+   ]
+  },
+  "contentRaw": "<!-- wp:paragraph -->\n<p>Welcome to WordPress. This is your first post. Edit or delete it, then start writing!</p>\n<!-- /wp:paragraph -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>Welcome to WordPress. This is your first post. Edit or delete it, then start writing!</p>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ }
+]

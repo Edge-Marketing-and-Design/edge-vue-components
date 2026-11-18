@@ -1,0 +1,274 @@
+[
+ {
+  "id": 1,
+  "type": "post",
+  "slug": "hello-world",
+  "title": "Hello world!",
+  "link": "http://127.0.0.1:9400/hello-world/",
+  "path": "/hello-world/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:09+00:00",
+  "modified": "2026-11-18T14:14:09+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": {
+   "category": [
+    {
+     "id": 1,
+     "name": "Uncategorized",
+     "slug": "uncategorized"
+    }
+   ]
+  },
+  "contentRaw": "<!-- wp:paragraph -->\n<p>Welcome to WordPress. This is your first post. Edit or delete it, then start writing!</p>\n<!-- /wp:paragraph -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>Welcome to WordPress. This is your first post. Edit or delete it, then start writing!</p>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 16,
+  "type": "post",
+  "slug": "tip-1-brushing-well",
+  "title": "Tip 1: brushing well",
+  "link": "http://127.0.0.1:9400/tip-1-brushing-well/",
+  "path": "/tip-1-brushing-well/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "Short tip 1.",
+  "pageTemplate": null,
+  "featuredImage": {
+   "id": 8,
+   "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+   "alt": "Alt text for smile"
+  },
+  "terms": {
+   "category": [
+    {
+     "id": 2,
+     "name": "Oral health",
+     "slug": "oral-health"
+    }
+   ],
+   "post_tag": [
+    {
+     "id": 3,
+     "name": "brushing",
+     "slug": "brushing"
+    },
+    {
+     "id": 4,
+     "name": "kids",
+     "slug": "kids"
+    }
+   ]
+  },
+  "contentRaw": "<!-- wp:paragraph --><p>Body of tip 1 with <a href=\"/about/\">a link</a>.</p><!-- /wp:paragraph -->\n<!-- wp:image {\"id\":8} --><figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png\" alt=\"Alt text for smile\"/></figure><!-- /wp:image -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>Body of tip 1 with <a href=\"/about/\">a link</a>.</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/image",
+    "attrs": {
+     "id": 8
+    },
+    "html": "<figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png\" alt=\"Alt text for smile\"/></figure>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 17,
+  "type": "post",
+  "slug": "tip-2-brushing-well",
+  "title": "Tip 2: brushing well",
+  "link": "http://127.0.0.1:9400/tip-2-brushing-well/",
+  "path": "/tip-2-brushing-well/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "Short tip 2.",
+  "pageTemplate": null,
+  "featuredImage": {
+   "id": 8,
+   "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+   "alt": "Alt text for smile"
+  },
+  "terms": {
+   "category": [
+    {
+     "id": 2,
+     "name": "Oral health",
+     "slug": "oral-health"
+    }
+   ],
+   "post_tag": [
+    {
+     "id": 3,
+     "name": "brushing",
+     "slug": "brushing"
+    },
+    {
+     "id": 4,
+     "name": "kids",
+     "slug": "kids"
+    }
+   ]
+  },
+  "contentRaw": "<!-- wp:paragraph --><p>Body of tip 2 with <a href=\"/about/\">a link</a>.</p><!-- /wp:paragraph -->\n<!-- wp:image {\"id\":8} --><figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png\" alt=\"Alt text for smile\"/></figure><!-- /wp:image -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>Body of tip 2 with <a href=\"/about/\">a link</a>.</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/image",
+    "attrs": {
+     "id": 8
+    },
+    "html": "<figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png\" alt=\"Alt text for smile\"/></figure>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 18,
+  "type": "post",
+  "slug": "tip-3-brushing-well",
+  "title": "Tip 3: brushing well",
+  "link": "http://127.0.0.1:9400/tip-3-brushing-well/",
+  "path": "/tip-3-brushing-well/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "Short tip 3.",
+  "pageTemplate": null,
+  "featuredImage": {
+   "id": 8,
+   "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+   "alt": "Alt text for smile"
+  },
+  "terms": {
+   "category": [
+    {
+     "id": 2,
+     "name": "Oral health",
+     "slug": "oral-health"
+    }
+   ],
+   "post_tag": [
+    {
+     "id": 3,
+     "name": "brushing",
+     "slug": "brushing"
+    },
+    {
+     "id": 4,
+     "name": "kids",
+     "slug": "kids"
+    }
+   ]
+  },
+  "contentRaw": "<!-- wp:paragraph --><p>Body of tip 3 with <a href=\"/about/\">a link</a>.</p><!-- /wp:paragraph -->\n<!-- wp:image {\"id\":8} --><figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png\" alt=\"Alt text for smile\"/></figure><!-- /wp:image -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>Body of tip 3 with <a href=\"/about/\">a link</a>.</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/image",
+    "attrs": {
+     "id": 8
+    },
+    "html": "<figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png\" alt=\"Alt text for smile\"/></figure>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ }
+]

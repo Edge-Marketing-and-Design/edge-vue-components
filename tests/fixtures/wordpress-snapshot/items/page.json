@@ -1,0 +1,1190 @@
+[
+ {
+  "id": 2,
+  "type": "page",
+  "slug": "sample-page",
+  "title": "Sample Page",
+  "link": "http://127.0.0.1:9400/sample-page/",
+  "path": "/sample-page/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:09+00:00",
+  "modified": "2026-11-18T14:14:09+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "<!-- wp:paragraph -->\n<p>This is an example page. It's different from a blog post because it will stay in one place and will show up in your site navigation (in most themes). Most people start with an About page that introduces them to potential site visitors. It might say something like this:</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n<!-- wp:paragraph -->\n<p>Hi there! I'm a bike messenger by day, aspiring actor by night, and this is my website. I live in Los Angeles, have a great dog named Jack, and I like pi&#241;a coladas. (And gettin' caught in the rain.)</p>\n<!-- /wp:paragraph -->\n</blockquote>\n<!-- /wp:quote -->\n\n<!-- wp:paragraph -->\n<p>...or something like this:</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n<!-- wp:paragraph -->\n<p>The XYZ Doohickey Company was founded in 1971, and has been providing quality doohickeys to the public ever since. Located in Gotham City, XYZ employs over 2,000 people and does all kinds of awesome things for the Gotham community.</p>\n<!-- /wp:paragraph -->\n</blockquote>\n<!-- /wp:quote -->\n\n<!-- wp:paragraph -->\n<p>As a new WordPress user, you should go to <a href=\"http://127.0.0.1:9400/wp-admin/\">your dashboard</a> to delete this page and create new pages for your content. Have fun!</p>\n<!-- /wp:paragraph -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>This is an example page. It's different from a blog post because it will stay in one place and will show up in your site navigation (in most themes). Most people start with an About page that introduces them to potential site visitors. It might say something like this:</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/quote",
+    "attrs": {},
+    "html": "<blockquote class=\"wp-block-quote\">\n\n</blockquote>",
+    "innerBlocks": [
+     {
+      "name": "core/paragraph",
+      "attrs": {},
+      "html": "<p>Hi there! I'm a bike messenger by day, aspiring actor by night, and this is my website. I live in Los Angeles, have a great dog named Jack, and I like pi&#241;a coladas. (And gettin' caught in the rain.)</p>",
+      "innerBlocks": []
+     }
+    ]
+   },
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>...or something like this:</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/quote",
+    "attrs": {},
+    "html": "<blockquote class=\"wp-block-quote\">\n\n</blockquote>",
+    "innerBlocks": [
+     {
+      "name": "core/paragraph",
+      "attrs": {},
+      "html": "<p>The XYZ Doohickey Company was founded in 1971, and has been providing quality doohickeys to the public ever since. Located in Gotham City, XYZ employs over 2,000 people and does all kinds of awesome things for the Gotham community.</p>",
+      "innerBlocks": []
+     }
+    ]
+   },
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>As a new WordPress user, you should go to <a href=\"http://127.0.0.1:9400/wp-admin/\">your dashboard</a> to delete this page and create new pages for your content. Have fun!</p>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 10,
+  "type": "page",
+  "slug": "home",
+  "title": "Home",
+  "link": "http://127.0.0.1:9400/",
+  "path": "/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": "elementor_header_footer",
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": "yoast (inactive)",
+   "title": null,
+   "description": "Description of Home",
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null,
+   "templated": true
+  },
+  "elementor": {
+   "data": [
+    {
+     "id": "911e4e4",
+     "elType": "section",
+     "settings": {
+      "layout": "full_width",
+      "height": "min-height",
+      "custom_height": {
+       "unit": "vh",
+       "size": 80
+      },
+      "background_background": "classic",
+      "background_image": {
+       "id": 6,
+       "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/hero-office.png",
+       "alt": "Alt text for hero-office",
+       "source": "library"
+      },
+      "background_overlay_background": "classic",
+      "background_overlay_color": "#000000",
+      "background_overlay_opacity": {
+       "unit": "px",
+       "size": 0.5
+      },
+      "animation": "fadeInUp"
+     },
+     "elements": [
+      {
+       "id": "62c4627",
+       "elType": "column",
+       "settings": {
+        "_column_size": 100
+       },
+       "elements": [
+        {
+         "id": "4cb5ece",
+         "elType": "widget",
+         "widgetType": "heading",
+         "settings": {
+          "title": "Gentle care for the whole family",
+          "header_size": "h1",
+          "align": "center",
+          "title_color": "#FFFFFF",
+          "typography_typography": "custom",
+          "typography_font_size": {
+           "unit": "px",
+           "size": 56
+          },
+          "typography_font_size_mobile": {
+           "unit": "px",
+           "size": 34
+          }
+         },
+         "elements": []
+        },
+        {
+         "id": "9480b6f",
+         "elType": "widget",
+         "widgetType": "text-editor",
+         "settings": {
+          "editor": "<p>Same-week appointments, Saturday hours and a team that explains every step.</p>",
+          "align": "center",
+          "text_color": "#FFFFFF"
+         },
+         "elements": []
+        },
+        {
+         "id": "12f4653",
+         "elType": "widget",
+         "widgetType": "button",
+         "settings": {
+          "text": "Book a visit",
+          "link": {
+           "url": "/contact/",
+           "is_external": "",
+           "nofollow": ""
+          },
+          "align": "center",
+          "size": "lg",
+          "__globals__": {
+           "background_color": "globals/colors?id=accent"
+          }
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "05bd1ac",
+     "elType": "section",
+     "settings": {
+      "structure": "30",
+      "gap": "wider",
+      "background_background": "classic",
+      "__globals__": {
+       "background_color": "globals/colors?id=secondary"
+      }
+     },
+     "elements": [
+      {
+       "id": "a6d4007",
+       "elType": "column",
+       "settings": {
+        "_column_size": 33
+       },
+       "elements": [
+        {
+         "id": "ce48f62",
+         "elType": "widget",
+         "widgetType": "icon-box",
+         "settings": {
+          "selected_icon": {
+           "value": "fas fa-tooth",
+           "library": "fa-solid"
+          },
+          "title_text": "Cleanings",
+          "description_text": "Twice-yearly checkups and cleanings.",
+          "link": {
+           "url": "/services/cleanings/"
+          }
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      },
+      {
+       "id": "fdc84cb",
+       "elType": "column",
+       "settings": {
+        "_column_size": 33
+       },
+       "elements": [
+        {
+         "id": "9b93e70",
+         "elType": "widget",
+         "widgetType": "icon-box",
+         "settings": {
+          "selected_icon": {
+           "value": "fas fa-smile",
+           "library": "fa-solid"
+          },
+          "title_text": "Whitening",
+          "description_text": "In-office and take-home whitening."
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      },
+      {
+       "id": "91b5be4",
+       "elType": "column",
+       "settings": {
+        "_column_size": 33
+       },
+       "elements": [
+        {
+         "id": "b210ad1",
+         "elType": "widget",
+         "widgetType": "icon-box",
+         "settings": {
+          "selected_icon": {
+           "value": "fas fa-child",
+           "library": "fa-solid"
+          },
+          "title_text": "Kids",
+          "description_text": "A calm first visit for little ones."
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "0e5c445",
+     "elType": "section",
+     "settings": {
+      "padding": {
+       "unit": "px",
+       "top": "80",
+       "right": "0",
+       "bottom": "80",
+       "left": "0",
+       "isLinked": false
+      },
+      "padding_mobile": {
+       "unit": "px",
+       "top": "40",
+       "right": "16",
+       "bottom": "40",
+       "left": "16",
+       "isLinked": false
+      }
+     },
+     "elements": [
+      {
+       "id": "8b51837",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50
+       },
+       "elements": [
+        {
+         "id": "dca7cc0",
+         "elType": "widget",
+         "widgetType": "image",
+         "settings": {
+          "image": {
+           "id": 8,
+           "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+           "alt": "Alt text for smile",
+           "source": "library"
+          },
+          "image_size": "large"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      },
+      {
+       "id": "9d35f9f",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50,
+        "content_position": "center"
+       },
+       "elements": [
+        {
+         "id": "b60dc15",
+         "elType": "widget",
+         "widgetType": "heading",
+         "settings": {
+          "title": "Why patients stay",
+          "header_size": "h2",
+          "__globals__": {
+           "title_color": "globals/colors?id=primary"
+          }
+         },
+         "elements": []
+        },
+        {
+         "id": "40c9a28",
+         "elType": "widget",
+         "widgetType": "text-editor",
+         "settings": {
+          "editor": "<p>We have cared for Missoula families since 1998.</p><ul><li>Evening hours</li><li>Most insurance accepted</li></ul>"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "0847a41",
+     "elType": "section",
+     "settings": [],
+     "elements": [
+      {
+       "id": "ea56a6c",
+       "elType": "column",
+       "settings": {
+        "_column_size": 100
+       },
+       "elements": [
+        {
+         "id": "a61d5cb",
+         "elType": "widget",
+         "widgetType": "testimonial",
+         "settings": {
+          "testimonial_content": "The kindest dental office I have been to.",
+          "testimonial_name": "Jordan P.",
+          "testimonial_job": "Patient since 2015",
+          "testimonial_image": {
+           "id": 7,
+           "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+           "alt": "Alt text for team-photo",
+           "source": "library"
+          }
+         },
+         "elements": []
+        },
+        {
+         "id": "3ed7fc7",
+         "elType": "widget",
+         "widgetType": "image-carousel",
+         "settings": {
+          "carousel": [
+           {
+            "id": 6,
+            "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/hero-office.png",
+            "alt": "Alt text for hero-office",
+            "source": "library"
+           },
+           {
+            "id": 8,
+            "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+            "alt": "Alt text for smile",
+            "source": "library"
+           },
+           {
+            "id": 7,
+            "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+            "alt": "Alt text for team-photo",
+            "source": "library"
+           }
+          ],
+          "slides_to_show": "3",
+          "autoplay": "yes",
+          "navigation": "dots"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "e8260f8",
+     "elType": "section",
+     "settings": [],
+     "elements": [
+      {
+       "id": "2f3772b",
+       "elType": "column",
+       "settings": {
+        "_column_size": 100
+       },
+       "elements": [
+        {
+         "id": "b7b0c79",
+         "elType": "widget",
+         "widgetType": "heading",
+         "settings": {
+          "title": "Latest news",
+          "header_size": "h2"
+         },
+         "elements": []
+        },
+        {
+         "id": "2c6f2d4",
+         "elType": "widget",
+         "widgetType": "posts",
+         "settings": {
+          "posts_post_type": "post",
+          "posts_per_page": 3,
+          "classic_columns": "3"
+         },
+         "elements": []
+        },
+        {
+         "id": "de80132",
+         "elType": "widget",
+         "widgetType": "shortcode",
+         "settings": {
+          "shortcode": "[gallery ids=\"6,8\"]"
+         },
+         "elements": []
+        },
+        {
+         "id": "de88299",
+         "elType": "widget",
+         "widgetType": "ha-card",
+         "settings": {
+          "title": "Third-party widget"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "pageSettings": {
+    "hide_title": "yes"
+   },
+   "templateType": "wp-page",
+   "version": "4.4.1"
+  },
+  "divi": null,
+  "blocks": null,
+  "builder": "elementor",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 11,
+  "type": "page",
+  "slug": "about",
+  "title": "About",
+  "link": "http://127.0.0.1:9400/about/",
+  "path": "/about/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": "elementor_header_footer",
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": "yoast (inactive)",
+   "title": null,
+   "description": "Description of About",
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null,
+   "templated": true
+  },
+  "elementor": {
+   "data": [
+    {
+     "id": "4b49817",
+     "elType": "container",
+     "settings": {
+      "content_width": "boxed",
+      "flex_direction": "column",
+      "padding": {
+       "unit": "px",
+       "top": "60",
+       "bottom": "60",
+       "left": "0",
+       "right": "0",
+       "isLinked": false
+      }
+     },
+     "elements": [
+      {
+       "id": "160c560",
+       "elType": "widget",
+       "widgetType": "heading",
+       "settings": {
+        "title": "About Riverbend",
+        "header_size": "h1"
+       },
+       "elements": []
+      },
+      {
+       "id": "95c95a6",
+       "elType": "widget",
+       "widgetType": "text-editor",
+       "settings": {
+        "editor": "<p>Three dentists, eleven hygienists, one goal.</p>"
+       },
+       "elements": []
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "b5a4732",
+     "elType": "section",
+     "settings": {
+      "padding": {
+       "unit": "px",
+       "top": "80",
+       "right": "0",
+       "bottom": "80",
+       "left": "0",
+       "isLinked": false
+      },
+      "padding_mobile": {
+       "unit": "px",
+       "top": "40",
+       "right": "16",
+       "bottom": "40",
+       "left": "16",
+       "isLinked": false
+      }
+     },
+     "elements": [
+      {
+       "id": "29e842b",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50
+       },
+       "elements": [
+        {
+         "id": "2d51b32",
+         "elType": "widget",
+         "widgetType": "image",
+         "settings": {
+          "image": {
+           "id": 7,
+           "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+           "alt": "Alt text for team-photo",
+           "source": "library"
+          },
+          "image_size": "large"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      },
+      {
+       "id": "c8fa13a",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50,
+        "content_position": "center"
+       },
+       "elements": [
+        {
+         "id": "d09996e",
+         "elType": "widget",
+         "widgetType": "heading",
+         "settings": {
+          "title": "Our team",
+          "header_size": "h2",
+          "__globals__": {
+           "title_color": "globals/colors?id=primary"
+          }
+         },
+         "elements": []
+        },
+        {
+         "id": "dbec572",
+         "elType": "widget",
+         "widgetType": "text-editor",
+         "settings": {
+          "editor": "<p>Meet the people behind your smile.</p>"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "a7e03d6",
+     "elType": "container",
+     "settings": {
+      "flex_direction": "row",
+      "flex_wrap_mobile": "wrap"
+     },
+     "elements": [
+      {
+       "id": "f89b524",
+       "elType": "container",
+       "settings": {
+        "width": {
+         "unit": "%",
+         "size": 50
+        }
+       },
+       "elements": [
+        {
+         "id": "03a059c",
+         "elType": "widget",
+         "widgetType": "image-box",
+         "settings": {
+          "image": {
+           "id": 7,
+           "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+           "alt": "Alt text for team-photo",
+           "source": "library"
+          },
+          "title_text": "Dr. Ana Ruiz",
+          "description_text": "Founder"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": true
+      },
+      {
+       "id": "c729263",
+       "elType": "container",
+       "settings": {
+        "width": {
+         "unit": "%",
+         "size": 50
+        }
+       },
+       "elements": [
+        {
+         "id": "9eb8792",
+         "elType": "widget",
+         "widgetType": "image-box",
+         "settings": {
+          "image": {
+           "id": 8,
+           "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+           "alt": "Alt text for smile",
+           "source": "library"
+          },
+          "title_text": "Dr. Sam Lee",
+          "description_text": "Pediatric dentist"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": true
+      }
+     ],
+     "isInner": false
+    },
+    {
+     "id": "1c90250",
+     "elType": "container",
+     "settings": [],
+     "elements": [
+      {
+       "id": "41897fd",
+       "elType": "widget",
+       "widgetType": "icon-list",
+       "settings": {
+        "icon_list": [
+         {
+          "_id": "6549abd",
+          "text": "Open Saturdays",
+          "selected_icon": {
+           "value": "fas fa-check",
+           "library": "fa-solid"
+          }
+         },
+         {
+          "_id": "c668fed",
+          "text": "Free parking",
+          "selected_icon": {
+           "value": "fas fa-check",
+           "library": "fa-solid"
+          }
+         }
+        ]
+       },
+       "elements": []
+      },
+      {
+       "id": "f712f3a",
+       "elType": "widget",
+       "widgetType": "video",
+       "settings": {
+        "video_type": "youtube",
+        "youtube_url": "https://www.youtube.com/watch?v=XHOmBV4js_E"
+       },
+       "elements": []
+      },
+      {
+       "id": "f122bd2",
+       "elType": "widget",
+       "widgetType": "counter",
+       "settings": {
+        "ending_number": 25,
+        "suffix": "+",
+        "title": "Years in Missoula"
+       },
+       "elements": []
+      },
+      {
+       "id": "29a0f0d",
+       "elType": "widget",
+       "widgetType": "spacer",
+       "settings": {
+        "space": {
+         "unit": "px",
+         "size": 40
+        }
+       },
+       "elements": []
+      },
+      {
+       "id": "548bb3f",
+       "elType": "widget",
+       "widgetType": "divider",
+       "settings": [],
+       "elements": []
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "pageSettings": {
+    "hide_title": "yes"
+   },
+   "templateType": "wp-page",
+   "version": "4.4.1"
+  },
+  "divi": null,
+  "blocks": null,
+  "builder": "elementor",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 12,
+  "type": "page",
+  "slug": "services",
+  "title": "Services",
+  "link": "http://127.0.0.1:9400/services/",
+  "path": "/services/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": "elementor_header_footer",
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": "yoast (inactive)",
+   "title": null,
+   "description": "Description of Services",
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null,
+   "templated": true
+  },
+  "elementor": {
+   "data": [
+    {
+     "id": "d9b7a89",
+     "elType": "section",
+     "settings": [],
+     "elements": [
+      {
+       "id": "07e1ba7",
+       "elType": "column",
+       "settings": {
+        "_column_size": 100
+       },
+       "elements": [
+        {
+         "id": "00d162a",
+         "elType": "widget",
+         "widgetType": "heading",
+         "settings": {
+          "title": "Services",
+          "header_size": "h1"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "pageSettings": {
+    "hide_title": "yes"
+   },
+   "templateType": "wp-page",
+   "version": "4.4.1"
+  },
+  "divi": null,
+  "blocks": null,
+  "builder": "elementor",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 13,
+  "type": "page",
+  "slug": "cleanings",
+  "title": "Cleanings",
+  "link": "http://127.0.0.1:9400/services/cleanings/",
+  "path": "/services/cleanings/",
+  "parent": 12,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": "elementor_header_footer",
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": "yoast (inactive)",
+   "title": null,
+   "description": "Description of Cleanings",
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null,
+   "templated": true
+  },
+  "elementor": {
+   "data": [
+    {
+     "id": "9452bfa",
+     "elType": "section",
+     "settings": {
+      "padding": {
+       "unit": "px",
+       "top": "80",
+       "right": "0",
+       "bottom": "80",
+       "left": "0",
+       "isLinked": false
+      },
+      "padding_mobile": {
+       "unit": "px",
+       "top": "40",
+       "right": "16",
+       "bottom": "40",
+       "left": "16",
+       "isLinked": false
+      }
+     },
+     "elements": [
+      {
+       "id": "05bb478",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50
+       },
+       "elements": [
+        {
+         "id": "8c6c1b2",
+         "elType": "widget",
+         "widgetType": "image",
+         "settings": {
+          "image": {
+           "id": 8,
+           "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+           "alt": "Alt text for smile",
+           "source": "library"
+          },
+          "image_size": "large"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      },
+      {
+       "id": "76a0435",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50,
+        "content_position": "center"
+       },
+       "elements": [
+        {
+         "id": "a514c9e",
+         "elType": "widget",
+         "widgetType": "heading",
+         "settings": {
+          "title": "Cleanings",
+          "header_size": "h2",
+          "__globals__": {
+           "title_color": "globals/colors?id=primary"
+          }
+         },
+         "elements": []
+        },
+        {
+         "id": "2935223",
+         "elType": "widget",
+         "widgetType": "text-editor",
+         "settings": {
+          "editor": "<p>What to expect at a cleaning.</p>"
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "pageSettings": {
+    "hide_title": "yes"
+   },
+   "templateType": "wp-page",
+   "version": "4.4.1"
+  },
+  "divi": null,
+  "blocks": null,
+  "builder": "elementor",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 14,
+  "type": "page",
+  "slug": "contact",
+  "title": "Contact",
+  "link": "http://127.0.0.1:9400/contact/",
+  "path": "/contact/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": "elementor_header_footer",
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": "yoast (inactive)",
+   "title": null,
+   "description": "Description of Contact",
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null,
+   "templated": true
+  },
+  "elementor": {
+   "data": [
+    {
+     "id": "08c354d",
+     "elType": "section",
+     "settings": [],
+     "elements": [
+      {
+       "id": "7c796f1",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50
+       },
+       "elements": [
+        {
+         "id": "4907d6b",
+         "elType": "widget",
+         "widgetType": "form",
+         "settings": {
+          "form_name": "Contact",
+          "form_fields": [
+           {
+            "_id": "name",
+            "field_type": "text",
+            "field_label": "Name",
+            "placeholder": "Your name",
+            "required": "true",
+            "width": "50"
+           },
+           {
+            "_id": "email",
+            "field_type": "email",
+            "field_label": "Email",
+            "required": "true",
+            "width": "50"
+           },
+           {
+            "_id": "message",
+            "field_type": "textarea",
+            "field_label": "Message",
+            "width": "100"
+           }
+          ],
+          "button_text": "Send",
+          "email_to": "office@example.com",
+          "success_message": "Thanks, we will call you back."
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      },
+      {
+       "id": "f0cf969",
+       "elType": "column",
+       "settings": {
+        "_column_size": 50
+       },
+       "elements": [
+        {
+         "id": "35fb657",
+         "elType": "widget",
+         "widgetType": "google_maps",
+         "settings": {
+          "address": "123 Front St, Missoula, MT"
+         },
+         "elements": []
+        },
+        {
+         "id": "4ca5443",
+         "elType": "widget",
+         "widgetType": "social-icons",
+         "settings": {
+          "social_icon_list": [
+           {
+            "_id": "129b7cc",
+            "social_icon": {
+             "value": "fab fa-facebook",
+             "library": "fa-brands"
+            },
+            "link": {
+             "url": "https://facebook.com/riverbend"
+            }
+           }
+          ]
+         },
+         "elements": []
+        }
+       ],
+       "isInner": false
+      }
+     ],
+     "isInner": false
+    }
+   ],
+   "pageSettings": {
+    "hide_title": "yes"
+   },
+   "templateType": "wp-page",
+   "version": "4.4.1"
+  },
+  "divi": null,
+  "blocks": null,
+  "builder": "elementor",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 15,
+  "type": "page",
+  "slug": "blog",
+  "title": "Blog",
+  "link": "http://127.0.0.1:9400/blog/",
+  "path": "/blog/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T14:14:15+00:00",
+  "modified": "2026-11-18T14:14:15+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": null,
+  "builder": "classic",
+  "language": null,
+  "restricted": false,
+  "product": null
+ }
+]

@@ -1,0 +1,802 @@
+[
+ {
+  "id": 2,
+  "type": "page",
+  "slug": "sample-page",
+  "title": "Sample Page",
+  "link": "http://127.0.0.1:9400/sample-page/",
+  "path": "/sample-page/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:19+00:00",
+  "modified": "2026-11-18T13:59:19+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "<!-- wp:paragraph -->\n<p>This is an example page. It's different from a blog post because it will stay in one place and will show up in your site navigation (in most themes). Most people start with an About page that introduces them to potential site visitors. It might say something like this:</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n<!-- wp:paragraph -->\n<p>Hi there! I'm a bike messenger by day, aspiring actor by night, and this is my website. I live in Los Angeles, have a great dog named Jack, and I like pi&#241;a coladas. (And gettin' caught in the rain.)</p>\n<!-- /wp:paragraph -->\n</blockquote>\n<!-- /wp:quote -->\n\n<!-- wp:paragraph -->\n<p>...or something like this:</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n<!-- wp:paragraph -->\n<p>The XYZ Doohickey Company was founded in 1971, and has been providing quality doohickeys to the public ever since. Located in Gotham City, XYZ employs over 2,000 people and does all kinds of awesome things for the Gotham community.</p>\n<!-- /wp:paragraph -->\n</blockquote>\n<!-- /wp:quote -->\n\n<!-- wp:paragraph -->\n<p>As a new WordPress user, you should go to <a href=\"http://127.0.0.1:9400/wp-admin/\">your dashboard</a> to delete this page and create new pages for your content. Have fun!</p>\n<!-- /wp:paragraph -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>This is an example page. It's different from a blog post because it will stay in one place and will show up in your site navigation (in most themes). Most people start with an About page that introduces them to potential site visitors. It might say something like this:</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/quote",
+    "attrs": {},
+    "html": "<blockquote class=\"wp-block-quote\">\n\n</blockquote>",
+    "innerBlocks": [
+     {
+      "name": "core/paragraph",
+      "attrs": {},
+      "html": "<p>Hi there! I'm a bike messenger by day, aspiring actor by night, and this is my website. I live in Los Angeles, have a great dog named Jack, and I like pi&#241;a coladas. (And gettin' caught in the rain.)</p>",
+      "innerBlocks": []
+     }
+    ]
+   },
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>...or something like this:</p>",
+    "innerBlocks": []
+   },
+   {
+    "name": "core/quote",
+    "attrs": {},
+    "html": "<blockquote class=\"wp-block-quote\">\n\n</blockquote>",
+    "innerBlocks": [
+     {
+      "name": "core/paragraph",
+      "attrs": {},
+      "html": "<p>The XYZ Doohickey Company was founded in 1971, and has been providing quality doohickeys to the public ever since. Located in Gotham City, XYZ employs over 2,000 people and does all kinds of awesome things for the Gotham community.</p>",
+      "innerBlocks": []
+     }
+    ]
+   },
+   {
+    "name": "core/paragraph",
+    "attrs": {},
+    "html": "<p>As a new WordPress user, you should go to <a href=\"http://127.0.0.1:9400/wp-admin/\">your dashboard</a> to delete this page and create new pages for your content. Have fun!</p>",
+    "innerBlocks": []
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 8,
+  "type": "page",
+  "slug": "home",
+  "title": "Home",
+  "link": "http://127.0.0.1:9400/",
+  "path": "/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:21+00:00",
+  "modified": "2026-11-18T13:59:21+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "[et_pb_section fb_built=\"1\" fullwidth=\"on\" _builder_version=\"4.27.4\"][et_pb_fullwidth_header title=\"See clearly again\" subhead=\"Family eye care in Bozeman\" button_one_text=\"Book an exam\" button_one_url=\"/contact/\" background_url=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png\" background_overlay_color=\"rgba(0,0,0,0.4)\" text_orientation=\"center\" header_fullscreen=\"on\"]<p>Same-week appointments.</p>[/et_pb_fullwidth_header][/et_pb_section][et_pb_section fb_built=\"1\" background_color=\"gcid-sky\" global_colors_info=\"{%22gcid-sky%22:%91%22background_color%22%93}\"][et_pb_row column_structure=\"1_3,1_3,1_3\"][et_pb_column type=\"1_3\"][et_pb_blurb title=\"Eye exams\" use_icon=\"on\" font_icon=\"&#xe03c;||divi||400\" icon_color=\"#0B6E99\" url=\"/services/\"]<p>Comprehensive exams for all ages.</p>[/et_pb_blurb][/et_pb_column][et_pb_column type=\"1_3\"][et_pb_blurb title=\"Glasses\" image=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/glasses.png\" alt=\"Frames\"]<p>Hundreds of frames.</p>[/et_pb_blurb][/et_pb_column][et_pb_column type=\"1_3\"][et_pb_blurb title=\"Contacts\" use_icon=\"on\" font_icon=\"&#xe0e3;||divi||400\"]<p>Fittings and refills.</p>[/et_pb_blurb][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\"1\" custom_padding=\"80px||80px||true|false\" custom_padding_phone=\"40px||40px||true|false\" _builder_version=\"4.27.4\"][et_pb_row column_structure=\"1_2,1_2\"][et_pb_column type=\"1_2\"][et_pb_image src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/glasses.png\" alt=\"Frames on display\" title_text=\"Frames on display\"][/et_pb_image][/et_pb_column][et_pb_column type=\"1_2\"][et_pb_text]<h2>Why patients stay</h2>[/et_pb_text][et_pb_text]<p>Locally owned since 2004.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\"1\" specialty=\"on\"][et_pb_column type=\"1_3\"][et_pb_image src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png\" alt=\"Dr. Kim\"][/et_pb_image][/et_pb_column][et_pb_column type=\"2_3\" specialty_columns=\"2\"][et_pb_row_inner column_structure=\"1_2,1_2\"][et_pb_column_inner type=\"1_2\"][et_pb_number_counter title=\"Years\" number=\"20\" percent_sign=\"off\"][/et_pb_number_counter][/et_pb_column_inner][et_pb_column_inner type=\"1_2\"][et_pb_testimonial author=\"Sam R.\" job_title=\"Patient\" company_name=\"Bozeman\" portrait_url=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png\"]<p>Best eye doctor in town.</p>[/et_pb_testimonial][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][/et_pb_section][et_pb_section fb_built=\"1\"][et_pb_row][et_pb_column type=\"4_4\"][et_pb_contact_form email=\"front@example.com\" title=\"Ask us anything\" success_message=\"Thanks, we will reply today.\" submit_button_text=\"Send\"][et_pb_contact_field field_id=\"Name\" field_title=\"Name\" fullwidth_field=\"off\"][/et_pb_contact_field][et_pb_contact_field field_id=\"Email\" field_title=\"Email Address\" field_type=\"email\" fullwidth_field=\"off\"][/et_pb_contact_field][et_pb_contact_field field_id=\"Message\" field_title=\"Message\" field_type=\"text\" fullwidth_field=\"on\" required_mark=\"off\"][/et_pb_contact_field][/et_pb_contact_form][et_pb_countdown_timer title=\"Sale ends\"][/et_pb_countdown_timer][/et_pb_column][/et_pb_row][/et_pb_section]",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": {
+   "format": 4,
+   "version": "VB|Divi|4.27.4",
+   "blocks": null,
+   "pageLayout": "et_no_sidebar"
+  },
+  "blocks": null,
+  "builder": "divi",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 9,
+  "type": "page",
+  "slug": "services",
+  "title": "Services",
+  "link": "http://127.0.0.1:9400/services/",
+  "path": "/services/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:21+00:00",
+  "modified": "2026-11-18T13:59:21+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "[et_pb_section fb_built=\"1\" custom_padding=\"80px||80px||true|false\" custom_padding_phone=\"40px||40px||true|false\" _builder_version=\"4.27.4\"][et_pb_row column_structure=\"1_2,1_2\"][et_pb_column type=\"1_2\"][et_pb_image src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png\" alt=\"Exam room\" title_text=\"Exam room\"][/et_pb_image][/et_pb_column][et_pb_column type=\"1_2\"][et_pb_text]<h2>Eye exams</h2>[/et_pb_text][et_pb_text]<p>What to expect at your exam.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section][et_pb_row][et_pb_column type=\"4_4\"][et_pb_accordion][et_pb_accordion_item title=\"Do you take insurance?\" open=\"on\"]<p>Yes, most plans.</p>[/et_pb_accordion_item][et_pb_accordion_item title=\"Walk-ins?\"]<p>On Saturdays.</p>[/et_pb_accordion_item][/et_pb_accordion][et_pb_video src=\"https://www.youtube.com/watch?v=XHOmBV4js_E\"][/et_pb_video][/et_pb_column][/et_pb_row][/et_pb_section]",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": {
+   "format": 4,
+   "version": "VB|Divi|4.27.4",
+   "blocks": null,
+   "pageLayout": "et_no_sidebar"
+  },
+  "blocks": null,
+  "builder": "divi",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 10,
+  "type": "page",
+  "slug": "about",
+  "title": "About",
+  "link": "http://127.0.0.1:9400/about/",
+  "path": "/about/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:21+00:00",
+  "modified": "2026-11-18T13:59:21+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "<!-- wp:divi/placeholder --><!-- wp:divi/section {\"module\":{\"decoration\":{\"background\":{\"desktop\":{\"value\":{\"color\":\"$variable({u0022typeu0022:u0022coloru0022,u0022valueu0022:{u0022nameu0022:u0022gcid-skyu0022,u0022settingsu0022:{}}})$\"}}},\"spacing\":{\"desktop\":{\"value\":{\"padding\":{\"top\":\"80px\",\"bottom\":\"80px\"}}},\"phone\":{\"value\":{\"padding\":{\"top\":\"40px\",\"bottom\":\"40px\"}}}}}},\"builderVersion\":\"5.0.0\"} --><!-- wp:divi/row {\"module\":{\"advanced\":{\"columnStructure\":{\"desktop\":{\"value\":\"1_2,1_2\"}}}}} --><!-- wp:divi/column {\"module\":{\"advanced\":{\"type\":{\"desktop\":{\"value\":\"1_2\"}}}}} --><!-- wp:divi/image {\"image\":{\"innerContent\":{\"desktop\":{\"value\":{\"src\":\"http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png\",\"id\":\"6\",\"alt\":\"Dr. Kim\"}}}}} /--><!-- /wp:divi/column --><!-- wp:divi/column {\"module\":{\"advanced\":{\"type\":{\"desktop\":{\"value\":\"1_2\"}}}}} --><!-- wp:divi/heading {\"title\":{\"innerContent\":{\"desktop\":{\"value\":\"Meet Dr. Kim\"}},\"decoration\":{\"font\":{\"font\":{\"desktop\":{\"value\":{\"headingLevel\":\"h2\"}}}}}}} /--><!-- wp:divi/text {\"content\":{\"innerContent\":{\"desktop\":{\"value\":\"u003cpu003eTwenty years of practice.u003c/pu003e\"}}}} /--><!-- /wp:divi/column --><!-- /wp:divi/row --><!-- /wp:divi/section --><!-- wp:divi/section --><!-- wp:divi/row {\"module\":{\"advanced\":{\"columnStructure\":{\"desktop\":{\"value\":\"1_2,1_2\"}}}}} --><!-- wp:divi/column --><!-- wp:divi/blurb {\"title\":{\"innerContent\":{\"desktop\":{\"value\":{\"text\":\"Dr. Kim\",\"url\":\"/team/\"}}}},\"imageIcon\":{\"innerContent\":{\"desktop\":{\"value\":{\"src\":\"http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png\",\"alt\":\"Dr. Kim\",\"useIcon\":\"off\"}}}},\"content\":{\"innerContent\":{\"desktop\":{\"value\":\"u003cpu003eOptometristu003c/pu003e\"}}}} /--><!-- /wp:divi/column --><!-- wp:divi/column --><!-- wp:divi/blurb {\"title\":{\"innerContent\":{\"desktop\":{\"value\":{\"text\":\"Lee Park\"}}}},\"imageIcon\":{\"innerContent\":{\"desktop\":{\"value\":{\"useIcon\":\"on\",\"icon\":{\"unicode\":\"u0026#xe08a;\",\"type\":\"divi\"}}}}},\"content\":{\"innerContent\":{\"desktop\":{\"value\":\"u003cpu003eOpticianu003c/pu003e\"}}}} /--><!-- /wp:divi/column --><!-- /wp:divi/row --><!-- wp:divi/row --><!-- wp:divi/column --><!-- wp:divi/button {\"button\":{\"innerContent\":{\"desktop\":{\"value\":{\"text\":\"Book a visit\",\"linkUrl\":\"/contact/\",\"linkTarget\":\"off\"}}}}} /--><!-- wp:divi/fancy-widget {\"content\":{\"innerContent\":{\"desktop\":{\"value\":\"u003cpu003eThird-party module textu003c/pu003e\"}}}} /--><!-- /wp:divi/column --><!-- /wp:divi/row --><!-- /wp:divi/section --><!-- /wp:divi/placeholder -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": {
+   "format": 5,
+   "version": "VB|Divi|5.0.0",
+   "blocks": [
+    {
+     "name": "divi/placeholder",
+     "attrs": {},
+     "html": "",
+     "innerBlocks": [
+      {
+       "name": "divi/section",
+       "attrs": {
+        "module": {
+         "decoration": {
+          "background": {
+           "desktop": {
+            "value": {
+             "color": "$variable({u0022typeu0022:u0022coloru0022,u0022valueu0022:{u0022nameu0022:u0022gcid-skyu0022,u0022settingsu0022:{}}})$"
+            }
+           }
+          },
+          "spacing": {
+           "desktop": {
+            "value": {
+             "padding": {
+              "top": "80px",
+              "bottom": "80px"
+             }
+            }
+           },
+           "phone": {
+            "value": {
+             "padding": {
+              "top": "40px",
+              "bottom": "40px"
+             }
+            }
+           }
+          }
+         }
+        },
+        "builderVersion": "5.0.0"
+       },
+       "html": "",
+       "innerBlocks": [
+        {
+         "name": "divi/row",
+         "attrs": {
+          "module": {
+           "advanced": {
+            "columnStructure": {
+             "desktop": {
+              "value": "1_2,1_2"
+             }
+            }
+           }
+          }
+         },
+         "html": "",
+         "innerBlocks": [
+          {
+           "name": "divi/column",
+           "attrs": {
+            "module": {
+             "advanced": {
+              "type": {
+               "desktop": {
+                "value": "1_2"
+               }
+              }
+             }
+            }
+           },
+           "html": "",
+           "innerBlocks": [
+            {
+             "name": "divi/image",
+             "attrs": {
+              "image": {
+               "innerContent": {
+                "desktop": {
+                 "value": {
+                  "src": "http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png",
+                  "id": "6",
+                  "alt": "Dr. Kim"
+                 }
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            }
+           ]
+          },
+          {
+           "name": "divi/column",
+           "attrs": {
+            "module": {
+             "advanced": {
+              "type": {
+               "desktop": {
+                "value": "1_2"
+               }
+              }
+             }
+            }
+           },
+           "html": "",
+           "innerBlocks": [
+            {
+             "name": "divi/heading",
+             "attrs": {
+              "title": {
+               "innerContent": {
+                "desktop": {
+                 "value": "Meet Dr. Kim"
+                }
+               },
+               "decoration": {
+                "font": {
+                 "font": {
+                  "desktop": {
+                   "value": {
+                    "headingLevel": "h2"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            },
+            {
+             "name": "divi/text",
+             "attrs": {
+              "content": {
+               "innerContent": {
+                "desktop": {
+                 "value": "u003cpu003eTwenty years of practice.u003c/pu003e"
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": "divi/section",
+       "attrs": {},
+       "html": "",
+       "innerBlocks": [
+        {
+         "name": "divi/row",
+         "attrs": {
+          "module": {
+           "advanced": {
+            "columnStructure": {
+             "desktop": {
+              "value": "1_2,1_2"
+             }
+            }
+           }
+          }
+         },
+         "html": "",
+         "innerBlocks": [
+          {
+           "name": "divi/column",
+           "attrs": {},
+           "html": "",
+           "innerBlocks": [
+            {
+             "name": "divi/blurb",
+             "attrs": {
+              "title": {
+               "innerContent": {
+                "desktop": {
+                 "value": {
+                  "text": "Dr. Kim",
+                  "url": "/team/"
+                 }
+                }
+               }
+              },
+              "imageIcon": {
+               "innerContent": {
+                "desktop": {
+                 "value": {
+                  "src": "http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png",
+                  "alt": "Dr. Kim",
+                  "useIcon": "off"
+                 }
+                }
+               }
+              },
+              "content": {
+               "innerContent": {
+                "desktop": {
+                 "value": "u003cpu003eOptometristu003c/pu003e"
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            }
+           ]
+          },
+          {
+           "name": "divi/column",
+           "attrs": {},
+           "html": "",
+           "innerBlocks": [
+            {
+             "name": "divi/blurb",
+             "attrs": {
+              "title": {
+               "innerContent": {
+                "desktop": {
+                 "value": {
+                  "text": "Lee Park"
+                 }
+                }
+               }
+              },
+              "imageIcon": {
+               "innerContent": {
+                "desktop": {
+                 "value": {
+                  "useIcon": "on",
+                  "icon": {
+                   "unicode": "u0026#xe08a;",
+                   "type": "divi"
+                  }
+                 }
+                }
+               }
+              },
+              "content": {
+               "innerContent": {
+                "desktop": {
+                 "value": "u003cpu003eOpticianu003c/pu003e"
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "name": "divi/row",
+         "attrs": {},
+         "html": "",
+         "innerBlocks": [
+          {
+           "name": "divi/column",
+           "attrs": {},
+           "html": "",
+           "innerBlocks": [
+            {
+             "name": "divi/button",
+             "attrs": {
+              "button": {
+               "innerContent": {
+                "desktop": {
+                 "value": {
+                  "text": "Book a visit",
+                  "linkUrl": "/contact/",
+                  "linkTarget": "off"
+                 }
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            },
+            {
+             "name": "divi/fancy-widget",
+             "attrs": {
+              "content": {
+               "innerContent": {
+                "desktop": {
+                 "value": "u003cpu003eThird-party module textu003c/pu003e"
+                }
+               }
+              }
+             },
+             "html": "",
+             "innerBlocks": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "pageLayout": "et_no_sidebar"
+  },
+  "blocks": null,
+  "builder": "divi",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 11,
+  "type": "page",
+  "slug": "insurance",
+  "title": "Insurance",
+  "link": "http://127.0.0.1:9400/insurance/",
+  "path": "/insurance/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:21+00:00",
+  "modified": "2026-11-18T13:59:21+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "<!-- wp:cover {\"url\":\"http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png\",\"id\":4,\"dimRatio\":50,\"minHeight\":70,\"minHeightUnit\":\"vh\",\"align\":\"full\"} --><div class=\"wp-block-cover alignfull\" style=\"min-height:70vh\"><span aria-hidden=\"true\" class=\"wp-block-cover__background has-background-dim\"></span><img class=\"wp-block-cover__image-background wp-image-4\" alt=\"Exam room\" src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png\"/><div class=\"wp-block-cover__inner-container\"><!-- wp:heading {\"textAlign\":\"center\",\"level\":1} --><h1 class=\"wp-block-heading has-text-align-center\">Insurance and billing</h1><!-- /wp:heading --><!-- wp:paragraph {\"align\":\"center\"} --><p class=\"has-text-align-center\">Clear answers before your visit.</p><!-- /wp:paragraph --><!-- wp:buttons {\"layout\":{\"type\":\"flex\",\"justifyContent\":\"center\"}} --><div class=\"wp-block-buttons\"><!-- wp:button --><div class=\"wp-block-button\"><a class=\"wp-block-button__link wp-element-button\" href=\"/contact/\">Ask a question</a></div><!-- /wp:button --></div><!-- /wp:buttons --></div></div><!-- /wp:cover -->\n\n<!-- wp:columns --><div class=\"wp-block-columns\"><!-- wp:column --><div class=\"wp-block-column\"><!-- wp:image {\"id\":5} --><figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/glasses.png\" alt=\"Frames\" class=\"wp-image-5\"/></figure><!-- /wp:image --></div><!-- /wp:column --><!-- wp:column --><div class=\"wp-block-column\"><!-- wp:heading --><h2 class=\"wp-block-heading\">Plans we take</h2><!-- /wp:heading --><!-- wp:list --><ul class=\"wp-block-list\"><!-- wp:list-item --><li>VSP</li><!-- /wp:list-item --><!-- wp:list-item --><li>EyeMed</li><!-- /wp:list-item --></ul><!-- /wp:list --></div><!-- /wp:column --></div><!-- /wp:columns -->\n\n<!-- wp:group {\"backgroundColor\":\"contrast\",\"layout\":{\"type\":\"constrained\"}} --><div class=\"wp-block-group has-contrast-background-color has-background\"><!-- wp:quote --><blockquote class=\"wp-block-quote\"><!-- wp:paragraph --><p>They explained every charge.</p><!-- /wp:paragraph --><cite>Pat L.</cite></blockquote><!-- /wp:quote --><!-- wp:embed {\"url\":\"https://www.youtube.com/watch?v=XHOmBV4js_E\",\"type\":\"video\",\"providerNameSlug\":\"youtube\"} --><figure class=\"wp-block-embed is-type-video is-provider-youtube\"><div class=\"wp-block-embed__wrapper\">https://www.youtube.com/watch?v=XHOmBV4js_E</div></figure><!-- /wp:embed --><!-- wp:separator --><hr class=\"wp-block-separator\"/><!-- /wp:separator --></div><!-- /wp:group -->",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": [
+   {
+    "name": "core/cover",
+    "attrs": {
+     "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png",
+     "id": 4,
+     "dimRatio": 50,
+     "minHeight": 70,
+     "minHeightUnit": "vh",
+     "align": "full"
+    },
+    "html": "<div class=\"wp-block-cover alignfull\" style=\"min-height:70vh\"><span aria-hidden=\"true\" class=\"wp-block-cover__background has-background-dim\"></span><img class=\"wp-block-cover__image-background wp-image-4\" alt=\"Exam room\" src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png\"/><div class=\"wp-block-cover__inner-container\"></div></div>",
+    "innerBlocks": [
+     {
+      "name": "core/heading",
+      "attrs": {
+       "textAlign": "center",
+       "level": 1
+      },
+      "html": "<h1 class=\"wp-block-heading has-text-align-center\">Insurance and billing</h1>",
+      "innerBlocks": []
+     },
+     {
+      "name": "core/paragraph",
+      "attrs": {
+       "align": "center"
+      },
+      "html": "<p class=\"has-text-align-center\">Clear answers before your visit.</p>",
+      "innerBlocks": []
+     },
+     {
+      "name": "core/buttons",
+      "attrs": {
+       "layout": {
+        "type": "flex",
+        "justifyContent": "center"
+       }
+      },
+      "html": "<div class=\"wp-block-buttons\"></div>",
+      "innerBlocks": [
+       {
+        "name": "core/button",
+        "attrs": {},
+        "html": "<div class=\"wp-block-button\"><a class=\"wp-block-button__link wp-element-button\" href=\"/contact/\">Ask a question</a></div>",
+        "innerBlocks": []
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "core/columns",
+    "attrs": {},
+    "html": "<div class=\"wp-block-columns\"></div>",
+    "innerBlocks": [
+     {
+      "name": "core/column",
+      "attrs": {},
+      "html": "<div class=\"wp-block-column\"></div>",
+      "innerBlocks": [
+       {
+        "name": "core/image",
+        "attrs": {
+         "id": 5
+        },
+        "html": "<figure class=\"wp-block-image\"><img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/glasses.png\" alt=\"Frames\" class=\"wp-image-5\"/></figure>",
+        "innerBlocks": []
+       }
+      ]
+     },
+     {
+      "name": "core/column",
+      "attrs": {},
+      "html": "<div class=\"wp-block-column\"></div>",
+      "innerBlocks": [
+       {
+        "name": "core/heading",
+        "attrs": {},
+        "html": "<h2 class=\"wp-block-heading\">Plans we take</h2>",
+        "innerBlocks": []
+       },
+       {
+        "name": "core/list",
+        "attrs": {},
+        "html": "<ul class=\"wp-block-list\"></ul>",
+        "innerBlocks": [
+         {
+          "name": "core/list-item",
+          "attrs": {},
+          "html": "<li>VSP</li>",
+          "innerBlocks": []
+         },
+         {
+          "name": "core/list-item",
+          "attrs": {},
+          "html": "<li>EyeMed</li>",
+          "innerBlocks": []
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "core/group",
+    "attrs": {
+     "backgroundColor": "contrast",
+     "layout": {
+      "type": "constrained"
+     }
+    },
+    "html": "<div class=\"wp-block-group has-contrast-background-color has-background\"></div>",
+    "innerBlocks": [
+     {
+      "name": "core/quote",
+      "attrs": {},
+      "html": "<blockquote class=\"wp-block-quote\"><cite>Pat L.</cite></blockquote>",
+      "innerBlocks": [
+       {
+        "name": "core/paragraph",
+        "attrs": {},
+        "html": "<p>They explained every charge.</p>",
+        "innerBlocks": []
+       }
+      ]
+     },
+     {
+      "name": "core/embed",
+      "attrs": {
+       "url": "https://www.youtube.com/watch?v=XHOmBV4js_E",
+       "type": "video",
+       "providerNameSlug": "youtube"
+      },
+      "html": "<figure class=\"wp-block-embed is-type-video is-provider-youtube\"><div class=\"wp-block-embed__wrapper\">https://www.youtube.com/watch?v=XHOmBV4js_E</div></figure>",
+      "innerBlocks": []
+     },
+     {
+      "name": "core/separator",
+      "attrs": {},
+      "html": "<hr class=\"wp-block-separator\"/>",
+      "innerBlocks": []
+     }
+    ]
+   }
+  ],
+  "builder": "gutenberg",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 12,
+  "type": "page",
+  "slug": "careers",
+  "title": "Careers",
+  "link": "http://127.0.0.1:9400/careers/",
+  "path": "/careers/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:21+00:00",
+  "modified": "2026-11-18T13:59:21+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "[vc_row][vc_column width=\"1/2\"][vc_column_text]<h2>Join our team</h2><p>We are hiring an optician.</p>[/vc_column_text][vc_btn title=\"Apply\" link=\"url:%2Fcontact%2F|title:Apply\"][/vc_column][vc_column width=\"1/2\"][vc_single_image image=\"6\"][/vc_column][/vc_row][vc_row][vc_column][vc_column_text]<h3>Benefits</h3><ul><li>Health</li><li>401k</li></ul>[/vc_column_text][/vc_column][/vc_row]",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": null,
+  "builder": "wpbakery",
+  "language": null,
+  "restricted": false,
+  "product": null,
+  "html": "<p><div class=\"vc_row wpb_row vc_row-fluid\"><div class=\"wpb_column vc_column_container vc_col-sm-6\"><div class=\"vc_column-inner\"><div class=\"wpb_wrapper\"><div class=\"wpb_text_column wpb_content_element\"></p>\n<h2>Join our team</h2>\n<p>We are hiring an optician.</p>\n<p></div><div class=\"vc_btn3-container\"><a class=\"vc_general vc_btn3\" href=\"#\">Apply</a></div></div></div></div><div class=\"wpb_column vc_column_container vc_col-sm-6\"><div class=\"vc_column-inner\"><div class=\"wpb_wrapper\"><div class=\"wpb_single_image\"><figure><img loading=\"lazy\" decoding=\"async\" width=\"600\" height=\"600\" src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png\" class=\"attachment-large size-large\" alt=\"Alt for doctor\" srcset=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png 600w, http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor-300x300.png 300w, http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor-150x150.png 150w\" sizes=\"auto, (max-width: 600px) 100vw, 600px\" /></figure></div></div></div></div></div><div class=\"vc_row wpb_row vc_row-fluid\"><div class=\"wpb_column vc_column_container vc_col-sm-12\"><div class=\"vc_column-inner\"><div class=\"wpb_wrapper\"><div class=\"wpb_text_column wpb_content_element\"></p>\n<h3>Benefits</h3>\n<ul>\n<li>Health</li>\n<li>401k</li>\n</ul>\n<p></div></div></div></div></div></p>\n"
+ },
+ {
+  "id": 13,
+  "type": "page",
+  "slug": "privacy",
+  "title": "Privacy",
+  "link": "http://127.0.0.1:9400/privacy/",
+  "path": "/privacy/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:21+00:00",
+  "modified": "2026-11-18T13:59:21+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "<h2>Your privacy</h2>\n\nWe never sell your data.\n\n<img src=\"http://127.0.0.1:9400/wp-content/uploads/2026/11/clearview-logo.png\" alt=\"Clearview\" />\n\n<h3>Contact</h3>\n\nEmail privacy@example.com.",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": null,
+  "blocks": null,
+  "builder": "classic",
+  "language": null,
+  "restricted": false,
+  "product": null
+ },
+ {
+  "id": 14,
+  "type": "page",
+  "slug": "contact",
+  "title": "Contact",
+  "link": "http://127.0.0.1:9400/contact/",
+  "path": "/contact/",
+  "parent": null,
+  "menuOrder": 0,
+  "date": "2026-11-18T13:59:22+00:00",
+  "modified": "2026-11-18T13:59:22+00:00",
+  "author": "admin",
+  "excerpt": "",
+  "pageTemplate": null,
+  "featuredImage": null,
+  "terms": [],
+  "contentRaw": "[et_pb_section][et_pb_row column_structure=\"1_2,1_2\"][et_pb_column type=\"1_2\"][et_pb_text]<h1>Contact</h1><p>123 Main St, Bozeman</p>[/et_pb_text][et_pb_social_media_follow][et_pb_social_media_follow_network social_network=\"facebook\" url=\"https://facebook.com/clearview\"]facebook[/et_pb_social_media_follow_network][/et_pb_social_media_follow][/et_pb_column][et_pb_column type=\"1_2\"][et_pb_map address=\"123 Main St, Bozeman, MT\"][et_pb_map_pin title=\"Clearview\" pin_address=\"123 Main St, Bozeman, MT\"][/et_pb_map_pin][/et_pb_map][/et_pb_column][/et_pb_row][/et_pb_section]",
+  "meta": null,
+  "acf": null,
+  "seo": {
+   "plugin": null,
+   "title": null,
+   "description": null,
+   "canonical": null,
+   "noindex": false,
+   "ogImage": null
+  },
+  "elementor": null,
+  "divi": {
+   "format": 4,
+   "version": "VB|Divi|4.27.4",
+   "blocks": null,
+   "pageLayout": "et_no_sidebar"
+  },
+  "blocks": null,
+  "builder": "divi",
+  "language": null,
+  "restricted": false,
+  "product": null
+ }
+]

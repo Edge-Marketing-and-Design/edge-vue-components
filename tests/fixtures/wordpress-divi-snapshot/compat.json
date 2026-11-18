@@ -1,0 +1,130 @@
+{
+ "format": 1,
+ "plugin": "0.1.0",
+ "wordpress": "7.1.4",
+ "theme": {
+  "name": "Divi",
+  "template": "Divi",
+  "stylesheet": "Divi"
+ },
+ "elementor": null,
+ "divi": {
+  "product": "Divi",
+  "version": "4.27.4",
+  "major": 4,
+  "options": {
+   "accent_color": "#0B6E99",
+   "secondary_accent_color": "#F2A541",
+   "font_color": "#333333",
+   "header_color": "#0A2533",
+   "link_color": "#0B6E99",
+   "heading_font": "Montserrat",
+   "body_font": "Open Sans",
+   "body_font_size": "16",
+   "content_width": "1180",
+   "all_buttons_border_radius": "6",
+   "divi_logo": "http://127.0.0.1:9400/wp-content/uploads/2026/11/clearview-logo.png"
+  },
+  "globals": {
+   "et_global_data": {
+    "global_colors": {
+     "gcid-sky": {
+      "color": "#E8F4F8",
+      "active": "yes"
+     },
+     "gcid-navy": {
+      "color": "#0A2533",
+      "active": "yes"
+     }
+    }
+   }
+  },
+  "formats": [
+   4,
+   5
+  ]
+ },
+ "diviModules": {
+  "et_pb_column": 18,
+  "et_pb_section": 11,
+  "et_pb_row": 9,
+  "et_pb_text": 7,
+  "divi/column": 5,
+  "et_pb_image": 4,
+  "divi/row": 3,
+  "et_pb_blurb": 3,
+  "et_pb_contact_field": 3,
+  "divi/section": 2,
+  "divi/blurb": 2,
+  "et_pb_accordion_item": 2,
+  "et_pb_column_inner": 2,
+  "et_pb_social_media_follow": 1,
+  "et_pb_social_media_follow_network": 1,
+  "et_pb_map": 1,
+  "et_pb_map_pin": 1,
+  "et_pb_cta": 1,
+  "et_pb_menu": 1,
+  "divi/placeholder": 1,
+  "divi/image": 1,
+  "divi/heading": 1,
+  "divi/text": 1,
+  "divi/button": 1,
+  "divi/fancy-widget": 1,
+  "et_pb_accordion": 1,
+  "et_pb_video": 1,
+  "et_pb_fullwidth_header": 1,
+  "et_pb_row_inner": 1,
+  "et_pb_number_counter": 1,
+  "et_pb_testimonial": 1,
+  "et_pb_contact_form": 1,
+  "et_pb_countdown_timer": 1
+ },
+ "builders": {
+  "elementor": 0,
+  "divi": 4,
+  "gutenberg": 3,
+  "classic": 3
+ },
+ "widgets": [],
+ "shortcodes": {
+  "vc_column": 3,
+  "vc_row": 2,
+  "vc_column_text": 2,
+  "vc_btn": 1,
+  "vc_single_image": 1
+ },
+ "features": [],
+ "addonPacks": [],
+ "formPlugins": [],
+ "acf": null,
+ "customPostTypes": [
+  {
+   "name": "team_member",
+   "label": "Team",
+   "published": 0
+  },
+  {
+   "name": "project",
+   "label": "Projects",
+   "published": 1
+  }
+ ],
+ "comments": {
+  "approved": 1,
+  "open": true
+ },
+ "counts": {
+  "post": 1,
+  "page": 8,
+  "team_member": 0,
+  "project": 1
+ },
+ "media": 4,
+ "activePlugins": [
+  {
+   "folder": "edge-wp-export",
+   "name": "Edge CMS Export",
+   "version": "0.1.0"
+  }
+ ]
+}

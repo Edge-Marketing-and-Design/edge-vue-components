@@ -1,0 +1,24 @@
+{
+ "site": "http://127.0.0.1:9400/",
+ "keyId": "fixture",
+ "fetchedAt": "2026-11-18T14:02:15.224Z",
+ "since": null,
+ "format": 1,
+ "plugin": "0.1.0",
+ "counts": {
+  "post": {
+   "total": 1,
+   "fetched": 1
+  },
+  "page": {
+   "total": 8,
+   "fetched": 8
+  },
+  "project": {
+   "total": 1,
+   "fetched": 1
+  }
+ },
+ "media": 4,
+ "templates": 3
+}

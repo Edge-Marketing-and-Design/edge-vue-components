@@ -376,6 +376,21 @@
         { "path": "edge/functions/agentGuide/cms-agent-guide.md", "section": "Check your work", "says": "renderingOwner and deployedRenderer, and what cms_resolve_override answers" },
         { "path": "edge/tools/mcp/cms/README.md", "section": "CMS Theme Context Tools", "says": "What cms_find_theme and cms_get_theme return" }
       ]
+    },
+    {
+      "id": "wordpress-import",
+      "name": "Website import: export client, crawl, Elementor/Divi/block/HTML converters, fallbacks, analysis and ledger",
+      "code": [
+        "edge/skills/edge-wordpress-to-site/scripts/*.mjs",
+        "edge/lib/cmsThemeDefaults.mjs",
+        { "path": "edge/functions/cmsAgentMedia.js", "diffPattern": "sourceUrl|deduplicated|svg|image/" }
+      ],
+      "documents": [
+        { "path": "edge/skills/edge-wordpress-to-site/reference/export-format.md", "says": "The plugin routes and import code, the snapshot and analysis files, the normalized layout shape and the ledger" },
+        { "path": "edge/skills/edge-wordpress-to-site/reference/conversion-mapping.md", "says": "How each converter's sections, columns and widgets (Elementor, Divi 4/5, block editor, HTML, fallbacks) become block fields and Tailwind classes" },
+        { "path": "edge/skills/edge-wordpress-to-site/SKILL.md", "section": "6. Theme, then checkpoint 1", "says": "How kit, Divi, theme.json and customizer colors and fonts map to the theme's baseline color, font and radius names" },
+        { "path": "edge/skills/edge-wordpress-to-site/SKILL.md", "section": "5. Media", "says": "That images upload by their original URL, are deduplicated by sourceUrl, and that SVG is converted to PNG first" }
+      ]
     }
   ]
 }

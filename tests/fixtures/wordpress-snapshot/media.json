@@ -1,0 +1,62 @@
+[
+ {
+  "id": 6,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/hero-office.png",
+  "alt": "Alt text for hero-office",
+  "mime": "image/png",
+  "image": true,
+  "title": "Hero Office",
+  "caption": "Caption for hero-office",
+  "description": "",
+  "width": 1200,
+  "height": 800,
+  "filesize": 4589,
+  "parent": null,
+  "date": "2026-11-18T14:14:14+00:00"
+ },
+ {
+  "id": 7,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/team-photo.png",
+  "alt": "Alt text for team-photo",
+  "mime": "image/png",
+  "image": true,
+  "title": "Team Photo",
+  "caption": "Caption for team-photo",
+  "description": "",
+  "width": 800,
+  "height": 800,
+  "filesize": 3689,
+  "parent": null,
+  "date": "2026-11-18T14:14:15+00:00"
+ },
+ {
+  "id": 8,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/smile.png",
+  "alt": "Alt text for smile",
+  "mime": "image/png",
+  "image": true,
+  "title": "Smile",
+  "caption": "Caption for smile",
+  "description": "",
+  "width": 800,
+  "height": 600,
+  "filesize": 2789,
+  "parent": null,
+  "date": "2026-11-18T14:14:15+00:00"
+ },
+ {
+  "id": 9,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/logo.png",
+  "alt": "Alt text for logo",
+  "mime": "image/png",
+  "image": true,
+  "title": "Logo",
+  "caption": "Caption for logo",
+  "description": "",
+  "width": 400,
+  "height": 120,
+  "filesize": 475,
+  "parent": null,
+  "date": "2026-11-18T14:14:15+00:00"
+ }
+]

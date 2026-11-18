@@ -1,0 +1,62 @@
+[
+ {
+  "id": 4,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/exam-room.png",
+  "alt": "Alt for exam-room",
+  "mime": "image/png",
+  "image": true,
+  "title": "exam-room",
+  "caption": "",
+  "description": "",
+  "width": 1200,
+  "height": 800,
+  "filesize": 4588,
+  "parent": null,
+  "date": "2026-11-18T13:59:21+00:00"
+ },
+ {
+  "id": 5,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/glasses.png",
+  "alt": "Alt for glasses",
+  "mime": "image/png",
+  "image": true,
+  "title": "glasses",
+  "caption": "",
+  "description": "",
+  "width": 800,
+  "height": 600,
+  "filesize": 2789,
+  "parent": null,
+  "date": "2026-11-18T13:59:21+00:00"
+ },
+ {
+  "id": 6,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/doctor.png",
+  "alt": "Alt for doctor",
+  "mime": "image/png",
+  "image": true,
+  "title": "doctor",
+  "caption": "",
+  "description": "",
+  "width": 600,
+  "height": 600,
+  "filesize": 2337,
+  "parent": null,
+  "date": "2026-11-18T13:59:21+00:00"
+ },
+ {
+  "id": 7,
+  "url": "http://127.0.0.1:9400/wp-content/uploads/2026/11/clearview-logo.png",
+  "alt": "Alt for clearview-logo",
+  "mime": "image/png",
+  "image": true,
+  "title": "clearview-logo",
+  "caption": "",
+  "description": "",
+  "width": 400,
+  "height": 100,
+  "filesize": 410,
+  "parent": null,
+  "date": "2026-11-18T13:59:21+00:00"
+ }
+]
