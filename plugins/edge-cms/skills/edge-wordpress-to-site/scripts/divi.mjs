@@ -6,6 +6,7 @@
 // Divi 5 attribute paths are matched best-effort with fallbacks; a module the
 // mapper doesn't know becomes type "custom" with its attributes and text, to
 // rebuild from the rendered HTML and the screenshot.
+import { fromDivi } from './reveal.mjs'
 import { imageRef, prune, text } from './elementor.mjs'
 
 // ---------- Shortcodes ----------
@@ -139,7 +140,13 @@ export function flattenDivi5(attrs = {}) {
   const html5 = module.advanced?.htmlAttributes?.desktop?.value
   set('module_id', html5?.id)
   set('module_class', html5?.class)
-  set('animation_style', module.decoration?.animation?.desktop?.value?.style)
+  const animation = module.decoration?.animation?.desktop?.value || {}
+  set('animation_style', animation.style)
+  set('animation_direction', animation.direction)
+  set('animation_duration', animation.duration)
+  set('animation_delay', animation.delay)
+  set('animation_starting_opacity', animation.startingOpacity)
+  if (animation.style && animation.intensity !== undefined) set(`animation_intensity_${animation.style}`, typeof animation.intensity === 'object' ? animation.intensity[animation.style] : animation.intensity)
   set('text_orientation', module.advanced?.text?.text?.desktop?.value?.orientation)
   return { attrs: out, html }
 }
@@ -236,7 +243,7 @@ function boxStyle(attrs, ctx, where) {
     overlay: attrs.background_overlay_color ? { color: attrs.background_overlay_color, colorToken: null, opacity: null } : null,
     padding: responsiveSpacing(attrs, 'custom_padding'),
     margin: responsiveSpacing(attrs, 'custom_margin'),
-    animation: attrs.animation_style && attrs.animation_style !== 'none' ? attrs.animation_style : null,
+    animation: fromDivi(attrs),
     cssClasses: attrs.module_class || null,
     anchor: attrs.module_id || null,
     hiddenOn: hidden.length === 3 ? ['mobile', 'tablet', 'desktop'].filter((_, i) => hidden[i] === 'on') : null,
@@ -278,15 +285,17 @@ const sliderBehavior = attrs => ({ kind: 'carousel', arrows: attrs.show_arrows !
 const MODULES = {
   et_pb_text: textWidget,
   et_pb_heading: (n) => ({ type: 'heading', content: { text: text(n.attrs.title), level: n.attrs.title_level || 'h2', link: null } }),
-  et_pb_image: (n, c) => ({ type: 'image', content: { image: imageRef({ url: n.attrs.src, id: n.attrs.image_id, alt: n.attrs.alt }, c.collect, c.where), caption: null, link: link(n.attrs.url, n.attrs.url_new_window) }, style: { align: n.attrs.align || null } }),
+  et_pb_image: (n, c) => ({ ...(isOn(n.attrs.show_in_lightbox) ? { behavior: { kind: 'lightbox', source: 'Divi image (show in lightbox)' } } : {}), type: 'image', content: { image: imageRef({ url: n.attrs.src, id: n.attrs.image_id, alt: n.attrs.alt }, c.collect, c.where), caption: null, link: link(n.attrs.url, n.attrs.url_new_window), lightbox: isOn(n.attrs.show_in_lightbox) }, style: { align: n.attrs.align || null } }),
   et_pb_fullwidth_image: (n, c) => MODULES.et_pb_image(n, c),
   et_pb_button: (n, c) => ({ type: 'button', content: { text: text(n.attrs.button_text), link: link(n.attrs.button_url, n.attrs.url_new_window), icon: null }, style: { align: n.attrs.button_alignment || null, background: globalColorFor(n.attrs, 'button_bg_color', c.tokens) } }),
   et_pb_blurb: (n, c) => (isOn(n.attrs.use_icon)
-    ? { type: 'iconBox', content: { icon: icon(n.attrs.font_icon), title: text(n.attrs.title), text: html(n), link: link(n.attrs.url, n.attrs.url_new_window), titleLevel: n.attrs.header_level || 'h4' }, style: { iconColor: color(n.attrs.icon_color, c.tokens), position: n.attrs.icon_placement || 'top' } }
-    : { type: 'imageBox', content: { image: imageRef({ url: n.attrs.image, alt: n.attrs.alt }, c.collect, c.where), title: text(n.attrs.title), text: html(n), link: link(n.attrs.url, n.attrs.url_new_window), titleLevel: n.attrs.header_level || 'h4' }, style: { position: n.attrs.image_placement || 'top' } }),
+    ? { type: 'iconBox', content: { icon: icon(n.attrs.font_icon), title: text(n.attrs.title), text: html(n), link: link(n.attrs.url, n.attrs.url_new_window), titleLevel: n.attrs.header_level || 'h4' }, style: { iconColor: color(n.attrs.icon_color, c.tokens), position: n.attrs.icon_placement || 'top', mediaAnimation: blurbMediaAnimation(n.attrs) } }
+    : { type: 'imageBox', content: { image: imageRef({ url: n.attrs.image, alt: n.attrs.alt }, c.collect, c.where), title: text(n.attrs.title), text: html(n), link: link(n.attrs.url, n.attrs.url_new_window), titleLevel: n.attrs.header_level || 'h4' }, style: { position: n.attrs.image_placement || 'top', mediaAnimation: blurbMediaAnimation(n.attrs) } }),
   et_pb_cta: (n) => ({ type: 'cta', content: { title: text(n.attrs.title), text: html(n), buttonText: text(n.attrs.button_text), link: link(n.attrs.button_url, n.attrs.url_new_window), image: null } }),
   et_pb_testimonial: (n, c) => ({ type: 'testimonial', content: { quote: html(n), name: text(n.attrs.author), role: [n.attrs.job_title, n.attrs.company_name].filter(Boolean).join(', '), image: imageRef({ url: n.attrs.portrait_url }, c.collect, c.where), link: link(n.attrs.url, n.attrs.url_new_window) } }),
-  et_pb_gallery: (n, c) => ({ ...(isOn(n.attrs.fullwidth) ? { behavior: sliderBehavior(n.attrs) } : {}), type: isOn(n.attrs.fullwidth) ? 'carousel' : 'gallery', content: { images: String(n.attrs.gallery_ids || '').split(',').map(id => c.media?.get(Number(id))).filter(Boolean).map((item, i) => imageRef({ url: item.url, id: item.id, alt: item.alt }, c.collect, `${c.where}:${i}`)), columns: null } }),
+  // Grid galleries open every image in Divi's lightbox and show each
+  // attachment's title and caption unless show_title_and_caption is off.
+  et_pb_gallery: (n, c) => ({ ...(isOn(n.attrs.fullwidth) ? { behavior: sliderBehavior(n.attrs) } : { behavior: { kind: 'lightbox', source: 'Divi gallery (grid)' } }), type: isOn(n.attrs.fullwidth) ? 'carousel' : 'gallery', content: { images: String(n.attrs.gallery_ids || '').split(',').map(id => c.media?.get(Number(id))).filter(Boolean).map((item, i) => ({ ...imageRef({ url: item.url, id: item.id, alt: item.alt }, c.collect, `${c.where}:${i}`), title: n.attrs.show_title_and_caption === 'off' ? null : text(item.title) || null, caption: n.attrs.show_title_and_caption === 'off' ? null : text(item.caption) || null })), columns: null, perPage: Number(n.attrs.posts_number) || null, orientation: n.attrs.orientation || 'landscape', lightbox: !isOn(n.attrs.fullwidth), showTitles: n.attrs.show_title_and_caption !== 'off', pagination: n.attrs.show_pagination !== 'off' } }),
   et_pb_slider: (n, c) => ({ type: 'slider', content: { slides: n.children.map((slide, i) => ({ heading: text(slide.attrs.heading), text: html(slide), buttonText: text(slide.attrs.button_text), link: link(slide.attrs.button_link, slide.attrs.url_new_window), image: imageRef({ url: slide.attrs.image || slide.attrs.background_image }, c.collect, `${c.where}:${i}`), overlay: isOn(slide.attrs.use_bg_overlay) || slide.attrs.bg_overlay_color ? color(slide.attrs.bg_overlay_color, c.tokens) : null, background: color(slide.attrs.background_color, c.tokens) })), autoplay: isOn(n.attrs.auto) }, behavior: sliderBehavior(n.attrs) }),
   et_pb_fullwidth_slider: (n, c) => MODULES.et_pb_slider(n, c),
   et_pb_video: (n) => ({ type: 'video', content: { provider: /vimeo/.test(n.attrs.src || '') ? 'vimeo' : /youtu/.test(n.attrs.src || '') ? 'youtube' : 'hosted', url: text(n.attrs.src) || null, autoplay: false } }),
@@ -326,6 +335,56 @@ export const DIVI_MODULES = Object.freeze(Object.keys(MODULES))
 
 const LAYOUT_TAGS = new Set(['et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb_column', 'et_pb_column_inner', 'et_pb_group'])
 
+// A blurb's icon or image fades in from the top by default (Divi `animation`:
+// top, bottom, left, right, off), separately from the module's own animation.
+function blurbMediaAnimation(attrs) {
+  if (attrs.animation === 'off') return null
+  const reveal = fromDivi({ animation_style: 'fade', animation_direction: attrs.animation || 'top', animation_duration: '1000ms' })
+  return reveal && { ...reveal, target: 'icon or image' }
+}
+
+// Every module's own design settings, so blocks match the original's sizes:
+// per text part (header, body, button, ...) the font (Divi "family|weight|
+// italic|uppercase|underline|..." strings), size per device, color, line
+// height, letter spacing and alignment; image/icon widths, max widths,
+// alignment, margins, padding and custom CSS per element.
+export function parseDiviFont(value) {
+  if (!value || typeof value !== 'string') return null
+  const [family, weight, italic, upper, underline] = value.split('|')
+  return prune({ family: family || null, weight: weight === 'on' ? 700 : Number(weight) || null, italic: italic === 'on' || null, uppercase: upper === 'on' || null, underline: underline === 'on' || null })
+}
+export function diviDesign(attrs = {}) {
+  const parts = {}
+  const part = name => (parts[name] ||= {})
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === '' || value === undefined || /__hover|_last_edited|_enabled$/.test(key)) continue
+    let m
+    if ((m = /^(\w+?)_font$/.exec(key))) part(m[1]).font = parseDiviFont(value)
+    else if ((m = /^(\w+?)_font_size(_tablet|_phone)?$/.exec(key))) part(m[1])[`size${m[2] === '_tablet' ? 'Tablet' : m[2] === '_phone' ? 'Phone' : ''}`] = value
+    else if ((m = /^(\w+?)_text_color$/.exec(key))) part(m[1]).color = value
+    else if ((m = /^(\w+?)_line_height(_tablet|_phone)?$/.exec(key))) part(m[1])[`lineHeight${m[2] === '_tablet' ? 'Tablet' : m[2] === '_phone' ? 'Phone' : ''}`] = value
+    else if ((m = /^(\w+?)_letter_spacing$/.exec(key))) part(m[1]).letterSpacing = value
+    else if ((m = /^(\w+?)_text_align$/.exec(key))) part(m[1]).align = value
+  }
+  const customCss = Object.fromEntries(Object.entries(attrs).filter(([key, value]) => key.startsWith('custom_css_') && value).map(([key, value]) => [key.slice(11), String(value).replace(/\|\|/g, '\n')]))
+  return prune({
+    text: Object.keys(parts).length ? parts : null,
+    imageWidth: attrs.image_icon_width || attrs.image_max_width || null,
+    iconSize: attrs.icon_font_size || null,
+    width: attrs.width || null,
+    maxWidth: attrs.max_width || null,
+    maxWidthTablet: attrs.max_width_tablet || null,
+    maxWidthPhone: attrs.max_width_phone || null,
+    height: attrs.height || attrs.min_height || null,
+    moduleAlignment: attrs.module_alignment || null,
+    textOrientation: attrs.text_orientation || null,
+    margin: attrs.custom_margin || null,
+    padding: attrs.custom_padding || null,
+    borderRadius: attrs.border_radii || null,
+    customCss: Object.keys(customCss).length ? customCss : null,
+  })
+}
+
 function moduleToWidget(node, ctx, id) {
   const where = `${ctx.where}/${id}`
   const style = boxStyle(node.attrs, ctx, where)
@@ -333,10 +392,10 @@ function moduleToWidget(node, ctx, id) {
   if (!handler) {
     for (const [key, value] of Object.entries(node.attrs))
       if (/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(value)) imageRef({ url: value }, ctx.collect, `${where}:${key}`)
-    return { kind: 'widget', id, type: 'custom', origin: node.tag, converted: false, content: { attrs: node.attrs, html: node.text, children: node.children.map(child => child.tag) }, style, review: 'No automatic converter: rebuild it from the rendered HTML and the screenshot.' }
+    return { kind: 'widget', id, type: 'custom', origin: node.tag, converted: false, content: { attrs: node.attrs, html: node.text, children: node.children.map(child => child.tag) }, style: prune({ ...style, design: diviDesign(node.attrs) }), review: 'No automatic converter: rebuild it from the rendered HTML and the screenshot.' }
   }
   const out = handler(node, { ...ctx, where })
-  return { kind: 'widget', id, type: out.type, origin: node.tag, converted: true, content: out.content, style: prune({ ...style, ...prune(out.style || {}) }), ...(out.behavior ? { behavior: out.behavior } : {}), ...(out.review ? { review: out.review } : {}) }
+  return { kind: 'widget', id, type: out.type, origin: node.tag, converted: true, content: out.content, style: prune({ ...style, ...prune(out.style || {}), design: diviDesign(node.attrs) }), ...(out.behavior ? { behavior: out.behavior } : {}), ...(out.review ? { review: out.review } : {}) }
 }
 
 // "1_3" -> 33, "4_4" -> 100

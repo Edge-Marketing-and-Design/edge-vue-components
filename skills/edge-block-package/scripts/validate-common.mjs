@@ -87,6 +87,18 @@ export const assertBlockBasics = (block, file, { themeId, allowedTags = null, de
     assert.ok(contentTags.size >= 1 && contentTags.size <= 2, `${file}: a block needs one or two content tags (Quick Picks not counted); it has ${contentTags.size}`)
   }
   for (const [name, input] of Object.entries(block.schema)) validateInput(input, `${file}.schema.${name}`)
+  // The Hub warns about inputs with no default value (schema.input-value).
+  for (const [name, input] of Object.entries(block.schema)) {
+    if (input.type !== 'array')
+      assert.ok(Object.hasOwn(input, 'value'), `${file}.schema.${name}: give the input a default value (an empty string is fine)`)
+  }
+  // The Hub refuses a placement whose manual array is empty, so every
+  // top-level manual array needs a default item; optional content (a form, a
+  // button row) gets an on/off option field instead of an empty list.
+  for (const [name, input] of Object.entries(block.schema)) {
+    if (input.type === 'array' && !input.api && !input.collection)
+      assert.ok(Array.isArray(input.value) && input.value.length > 0, `${file}.schema.${name}: a manual array needs at least one default item (the Hub refuses empty arrays); use an option field to hide optional content`)
+  }
   // One scoped inline script is allowed (template-v2-contract.md, Behavior):
   // no src, run immediately, scoped through document.currentScript.
   const scripts = [...block.template.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
@@ -95,6 +107,43 @@ export const assertBlockBasics = (block, file, { themeId, allowedTags = null, de
     assert.doesNotMatch(attrs, /\bsrc\s*=/i, `${file}: no external scripts`)
     assert.doesNotMatch(body, /DOMContentLoaded/, `${file}: block scripts run once per route; never wait for DOMContentLoaded`)
     assert.match(body, /document\.currentScript/, `${file}: scope the script to its block through document.currentScript`)
+    // The public renderer adds srcset to images; srcset wins over src.
+    if (/\.src\s*=(?!=)|setAttribute\(\s*['"]src['"]/.test(body.replace(/new Image\(\)[^\n]*|pre\.src\s*=[^\n]*/g, '')))
+      assert.match(body, /srcset/, `${file}: a script that changes an image's src must also change its srcset (the public site adds one, and it wins over src)`)
+  }
+  // Scroll reveal measures HTML elements; on an <svg> (or inside one) it never
+  // reveals and the graphic stays invisible. Put sr on a wrapper or an <img>.
+  for (const match of block.template.matchAll(/<(svg|path|g|circle|rect|use)\b[^>]*class="[^"]*\bsr(?:-group|-item)?\b[^"]*"/g))
+    assert.fail(`${file}: scroll-reveal classes on <${match[1]}> never reveal (the helper can't measure SVG); put them on a wrapping element or an <img>`)
+  // Inside a loop, item.* is the loop entry: a block-level condition there
+  // never matches (use it outside the loop, or the loop variable).
+  {
+    const stack = []
+    for (const m of block.template.matchAll(/\{\{#for\s+(\w+)\s+in\s+[^}]+\}\}|\{\{\/for\}\}|"cond"\s*:\s*"item\.(\w+)/g)) {
+      if (m[0].startsWith('{{#for')) stack.push(m[1])
+      else if (m[0].startsWith('{{/for')) stack.pop()
+      else if (stack.length && !stack.includes('item'))
+        assert.fail(`${file}: the condition on item.${m[2]} sits inside a {{#for ${stack.at(-1)} ...}} loop, where item is the loop entry; move it outside the loop`)
+    }
+  }
+  // Carousel controls only work inside their [data-carousel] root.
+  if (/data-carousel-(prev|next|dots)\b/.test(block.template)) {
+    const doc = block.template
+    const roots = [...doc.matchAll(/<(\w+)\b[^>]*\sdata-carousel(?=[\s>=])[^>]*>/g)]
+    for (const control of doc.matchAll(/data-carousel-(prev|next|dots)\b/g)) {
+      const inside = roots.some(root => {
+        if (root.index > control.index) return false
+        // Find where this root element closes by counting its tag.
+        const tag = root[1]
+        const re = new RegExp(`<${tag}\\b|</${tag}>`, 'g')
+        re.lastIndex = root.index + root[0].length
+        let depth = 1
+        let m
+        while (depth && (m = re.exec(doc))) depth += m[0].startsWith('</') ? -1 : 1
+        return m && control.index < m.index
+      })
+      assert.ok(inside, `${file}: data-carousel-${control[1]} must be inside its data-carousel element (the helper only wires controls inside the root)`)
+    }
   }
   // Sticky headers (chrome-and-helpers.md): the runtime pins cms-nav-main, so
   // it holds every bar that stays on screen and carries the background, and
@@ -116,6 +165,12 @@ export const assertBlockBasics = (block, file, { themeId, allowedTags = null, de
   const called = [...block.template.matchAll(/source\(\s*["']([^"']+)["']/g)].map(match => match[1])
   for (const name of declared) assert.ok(called.includes(name), `${file}: data source ${name} is declared but never called`)
   for (const name of called) assert.ok(declared.includes(name), `${file}: source(${name}) is called but not declared`)
+  // The Hub's release check warns when a block that reads data has no loading
+  // placeholder or no loaded wrapper.
+  if (called.length) {
+    assert.match(block.template, /\{\{\s*loading\s*\}\}/, `${file}: a block that calls source() needs a {{ loading }} placeholder element`)
+    assert.ok(/\{\{\s*loaded\s*\}\}/.test(block.template) || /\{\{\{#collectionResults\b/.test(block.template), `${file}: a block that calls source() needs a {{ loaded }} class on its content`)
+  }
   for (const [name, input] of Object.entries(block.schema)) {
     if (input.type === 'image')
       assert.ok(Object.hasOwn(block.schema, `${name}Alt`), `${file}: image input ${name} needs a paired ${name}Alt input`)

@@ -246,3 +246,80 @@ test('a sticky header pins one cms-nav-main with its own background and no stati
   assert.throws(() => assertBlockBasics(header('cms-nav-main fixed inset-x-0 top-0', 'cms-nav-layout flex'), 'transparent'), /own background/)
   assert.throws(() => assertBlockBasics(header('cms-nav-main fixed bg-surface', 'cms-nav-layout flex md:h-[164px]'), 'static'), /height classes off cms-nav-layout/)
 })
+
+test('entrance animations become scroll-reveal classes with the right origin', async () => {
+  const { fromDivi, fromElementor, revealClasses } = await import('../skills/edge-wordpress-to-site/scripts/reveal.mjs')
+  assert.equal(revealClasses(fromDivi({ animation_style: 'slide', animation_direction: 'left', animation_duration: '500ms', animation_intensity_slide: '10%' })), 'sr sr-origin-left sr-dist-40 sr-dur-500')
+  assert.match(revealClasses(fromElementor({ _animation: 'fadeInUp' })), /sr-origin-bottom/)
+  assert.match(revealClasses(fromElementor({ _animation: 'slideInRight', _animation_delay: 300 })), /sr-origin-right.*sr-delay-300/)
+  assert.match(revealClasses(fromDivi({ animation_style: 'zoom' })), /sr-scale-/)
+  assert.equal(fromDivi({ animation_style: 'none' }), null)
+})
+
+test('galleries keep titles and their lightbox', async () => {
+  const { normalizeDivi } = await import('../skills/edge-wordpress-to-site/scripts/divi.mjs')
+  const media = new Map([[5, { id: 5, url: 'https://x.test/a.jpg', alt: '', title: 'Great Divide Dental', caption: '' }]])
+  const doc = normalizeDivi({ content: '[et_pb_section][et_pb_row][et_pb_column type="4_4"][et_pb_gallery gallery_ids="5"][/et_pb_gallery][/et_pb_column][/et_pb_row][/et_pb_section]' }, { media, tokens: {}, collect: () => {} })
+  const gallery = JSON.stringify(doc)
+  assert.match(gallery, /Great Divide Dental/)
+  assert.match(gallery, /"kind":"lightbox"/)
+})
+
+test('carousel arrows and dots must sit inside the carousel root', async () => {
+  const { assertBlockBasics } = await import('../skills/edge-block-package/scripts/validate-common.mjs')
+  const base = { docId: 'x', name: 'X', templateVersion: 2, schema: {}, dataSources: {}, values: {}, Instructions: 'i', aiInstructions: 'a', tags: ['Content'], themes: [], type: ['Page'], previewType: 'light', isOverrideBlock: false, synced: false, version: 1 }
+  const t = inside => `<section><div data-carousel class="overflow-hidden"><div data-carousel-track class="flex"><div class="min-w-0 shrink-0 flex-[0_0_100%]">A</div></div>${inside ? '<button type="button" data-carousel-next>Next</button>' : ''}</div>${inside ? '' : '<button type="button" data-carousel-next>Next</button>'}</section>`
+  assert.doesNotThrow(() => assertBlockBasics({ ...base, template: t(true), content: t(true) }, 'ok'))
+  assert.throws(() => assertBlockBasics({ ...base, template: t(false), content: t(false) }, 'outside'), /inside its data-carousel/)
+})
+
+test('Divi and Elementor widgets keep their design settings', async () => {
+  const { diviDesign, parseDiviFont } = await import('../skills/edge-wordpress-to-site/scripts/divi.mjs')
+  const { elementorDesign } = await import('../skills/edge-wordpress-to-site/scripts/elementor.mjs')
+  assert.deepEqual(parseDiviFont('Montserrat|700|||on'), { family: 'Montserrat', weight: 700, underline: true })
+  assert.deepEqual(parseDiviFont('|on|||'), { weight: 700 })
+  const blurb = diviDesign({ header_font: '|on|||', header_font_size: '22', header_text_color: '#6f86b3', image_icon_width: '26px', custom_css_blurb_image: 'padding-right: 18px;' })
+  assert.equal(blurb.imageWidth, '26px')
+  assert.equal(blurb.text.header.size, '22')
+  assert.equal(blurb.text.header.color, '#6f86b3')
+  assert.equal(blurb.customCss.blurb_image, 'padding-right: 18px;')
+  const heading = elementorDesign({ typography_font_size: { size: 27, unit: 'px' }, typography_font_weight: '700', title_color: '#222', width: { size: 60, unit: 'px' } })
+  assert.equal(heading.text.text.fontSize, '27px')
+  assert.equal(heading.width, '60px')
+})
+
+test('the layout comparison finds size, font and missing-image differences', async () => {
+  const { compareLayouts } = await import('../skills/edge-wordpress-to-site/scripts/compare-layout.mjs')
+  const page = (over = {}) => ({ viewport: 1552, pageHeight: 3000, bands: [], stuckHidden: [], images: [{ src: 'https://old.test/wp-content/uploads/divider.png', file: 'uploads/divider.png', width: 79, height: 18, top: 700, align: 'center' }], texts: [{ text: 'OUR SERVICES', font: 'Montserrat', size: 27, weight: 700, case: 'none', color: 'rgb(46, 48, 102)', top: 680, width: 200, align: 'center' }], ...over })
+  const original = page()
+  const media = { 'https://old.test/wp-content/uploads/divider.png': { url: 'https://imagedelivery.net/x/job_1/public' } }
+  assert.deepEqual(compareLayouts(original, page({ images: [{ ...original.images[0], src: 'https://imagedelivery.net/x/job_1/public' }] }), { media }), [])
+  const worse = compareLayouts(original, page({ images: [], texts: [{ ...original.texts[0], size: 22, font: 'Open Sans' }], stuckHidden: [{ tag: 'svg', className: 'sr', width: 80, height: 80, top: 2400 }] }), { media })
+  const kinds = worse.map(issue => issue.kind)
+  for (const kind of ['image-missing', 'text-size', 'text-font', 'reveal-stuck']) assert.ok(kinds.includes(kind), kind)
+})
+
+test('scroll-reveal classes are refused on SVG', async () => {
+  const { assertBlockBasics } = await import('../skills/edge-block-package/scripts/validate-common.mjs')
+  const base = { docId: 'x', name: 'X', templateVersion: 2, schema: {}, dataSources: {}, values: {}, Instructions: 'i', aiInstructions: 'a', tags: ['Content'], themes: [], type: ['Page'], previewType: 'light', isOverrideBlock: false, synced: false, version: 1 }
+  const t = el => `<section>${el}</section>`
+  assert.doesNotThrow(() => assertBlockBasics({ ...base, template: t('<div class="sr sr-origin-bottom"><svg class="h-8 w-8"></svg></div>'), content: t('<div class="sr sr-origin-bottom"><svg class="h-8 w-8"></svg></div>') }, 'ok'))
+  assert.throws(() => assertBlockBasics({ ...base, template: t('<svg class="sr sr-origin-bottom h-8"></svg>'), content: t('<svg class="sr sr-origin-bottom h-8"></svg>') }, 'svg'), /never reveal/)
+})
+
+test('block scripts that swap an image also change its srcset', async () => {
+  const { assertBlockBasics } = await import('../skills/edge-block-package/scripts/validate-common.mjs')
+  const base = { docId: 'x', name: 'X', templateVersion: 2, schema: {}, dataSources: {}, values: {}, Instructions: 'i', aiInstructions: 'a', tags: ['Content'], themes: [], type: ['Page'], previewType: 'light', isOverrideBlock: false, synced: false, version: 1 }
+  const withScript = script => ({ ...base, template: `<section data-x><img src="a.png" alt=""></section><script>${script}</script>`, content: `<section data-x><img src="a.png" alt=""></section><script>${script}</script>` })
+  assert.throws(() => assertBlockBasics(withScript('(() => { const r = document.currentScript.previousElementSibling; r.querySelector("img").setAttribute("src", "b.png") })()'), 'src-only'), /srcset/)
+  assert.doesNotThrow(() => assertBlockBasics(withScript('(() => { const r = document.currentScript.previousElementSibling; const i = r.querySelector("img"); i.setAttribute("srcset", ""); i.setAttribute("src", "b.png") })()'), 'ok'))
+})
+
+test('block-level conditions inside a loop are refused', async () => {
+  const { assertBlockBasics } = await import('../skills/edge-block-package/scripts/validate-common.mjs')
+  const base = { docId: 'x', name: 'X', templateVersion: 2, schema: {}, dataSources: {}, values: {}, Instructions: 'i', aiInstructions: 'a', tags: ['Content'], themes: [], type: ['Page'], previewType: 'light', isOverrideBlock: false, synced: false, version: 1 }
+  const t = body => ({ ...base, template: `<section>${body}</section>`, content: `<section>${body}</section>` })
+  assert.throws(() => assertBlockBasics(t('{{#for s in slides}}<div class="{{{#if {"cond":"item.fit == \'logo\'"} }}}a{{{/if}}}">{{ s.x }}</div>{{/for}}'), 'inside'), /loop entry/)
+  assert.doesNotThrow(() => assertBlockBasics(t('<div class="{{{#if {"cond":"item.fit == \'logo\'"} }}}a{{{/if}}}">{{#for s in slides}}<p>{{ s.x }}</p>{{/for}}</div>'), 'outside'))
+  assert.doesNotThrow(() => assertBlockBasics(t('{{#for item in items}}{{{#if {"cond":"item.x"} }}}<p>x</p>{{{/if}}}{{/for}}'), 'loop var named item'))
+})

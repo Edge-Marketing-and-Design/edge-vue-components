@@ -80,8 +80,17 @@ function blockWidgets(block, ctx) {
       return src ? [widget(block, 'image', { image: imageRef({ url: src, id: a.id, alt: firstAttr(block.html, 'img', 'alt') || a.alt || '' }, ctx.collect, where), caption: caption ? clean(textContent(caption)) : null, link: firstAttr(block.html, 'a', 'href') ? { url: firstAttr(block.html, 'a', 'href'), newTab: false } : null }, ctx)] : []
     }
     case 'core/gallery': {
-      const images = (block.innerBlocks?.length ? block.innerBlocks : [block]).flatMap(inner => findAll(parseHtml(inner.html || ''), n => n.tag === 'img')).map((img, i) => imageRef({ url: img.attrs.src, alt: img.attrs.alt || '' }, ctx.collect, `${where}:${i}`))
-      return [widget(block, 'gallery', { images, columns: a.columns || null }, ctx)]
+      const inners = block.innerBlocks?.length ? block.innerBlocks : [block]
+      const images = inners.flatMap(inner => {
+        const tree = parseHtml(inner.html || '')
+        const caption = find(tree, n => n.tag === 'figcaption')
+        return findAll(tree, n => n.tag === 'img').map(img => ({ img, caption: caption ? clean(textContent(caption)) : null }))
+      }).map(({ img, caption }, i) => ({ ...imageRef({ url: img.attrs.src, alt: img.attrs.alt || '' }, ctx.collect, `${where}:${i}`), caption }))
+      // Linked to the media file, or the core lightbox ("Expand on click") on.
+      const lightbox = a.linkTo === 'media' || inners.some(inner => inner.attrs?.lightbox?.enabled || /data-wp-interactive="core\/image"/.test(inner.html || ''))
+      const out = widget(block, 'gallery', { images, columns: a.columns || null, lightbox, showTitles: images.some(image => image.caption) }, ctx)
+      if (lightbox) out.behavior = { kind: 'lightbox', source: 'block editor gallery' }
+      return [out]
     }
     case 'core/buttons': return (block.innerBlocks || []).flatMap(inner => blockWidgets(inner, ctx))
     case 'core/button': {

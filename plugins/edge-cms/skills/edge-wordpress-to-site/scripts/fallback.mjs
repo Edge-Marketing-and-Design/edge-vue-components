@@ -93,15 +93,20 @@ export function resolveFallbacks(sections, { rendered, converter, collect, docKe
         for (const column of item.columns || []) resolveItems(column.items, `${path}/${item.id}/${column.id}`)
         continue
       }
-      if (!['custom', 'html', 'shortcode'].includes(item.type)) continue
+      // A text widget holding a shortcode ([team], [events ...]) shows its
+      // rendered output on the live page: convert from that HTML too.
+      const shortcodeText = item.type === 'richtext' && /\[[a-z][\w-]*(?:\s[^\]]*)?\]/i.test(item.content?.html || '')
+      if (!['custom', 'html', 'shortcode'].includes(item.type) && !shortcodeText) continue
       const ctx = { collect, where: `${docKey}${path}/${item.id}`, origin: item.origin, baseUrl }
       let replacement = []
       if (item.type === 'html') replacement = htmlBlockWidgets(item.content.html || '', ctx, `${item.id}-`)
       if (!replacement.length) {
-        const node = renderedNode(item, root, converter, counters)
+        // Split widgets carry a "-N" suffix; the rendered element has the base id.
+        const node = renderedNode(shortcodeText ? { ...item, id: String(item.id).replace(/-\d+$/, '') } : item, root, converter, counters)
         if (node) replacement = htmlToWidgets(node, { ...ctx, idPrefix: `${item.id}-` }).map(w => ({ ...w, origin: item.origin }))
         if (replacement.length) stats.html++
       }
+      if (!replacement.length && shortcodeText) continue
       if (!replacement.length) {
         replacement = settingsToWidgets(item.type === 'shortcode' ? { shortcode: item.content.shortcode } : item.content, ctx, `${item.id}-`)
         if (replacement.length) stats.settings++

@@ -28,6 +28,8 @@ Inside `{{#for site in source("siteDoc")}}`: `site.name`, `site.logo`, `site.log
 
 Navigation hooks: root `cms-nav-root` (+ `cms-nav-sticky`, `data-cms-nav-root`, `data-cms-nav-position`, `data-cms-nav-close-on-link`), `cms-nav-main`, `cms-nav-layout`, `cms-nav-logo`, `cms-nav-desktop`, `cms-nav-toggle`, `cms-nav-overlay`, `cms-nav-panel`, `cms-nav-close`, `cms-nav-link`, `cms-nav-item`. Wrap in a `{{ loading }}` skeleton header and a `{{ loaded }}` root. The runtime owns open/close; blocks ship no JavaScript.
 
+The runtime also rewrites layout classes: on `cms-nav-layout` it sets `flex flex-nowrap items-center gap-6` and the justify for the position (removing `flex-wrap` and other justify classes), and on `cms-nav-desktop` it removes `ml-auto`, `items-center`, `gap-6`, `md:flex-1` and `md:pl-6`, then adds `ml-auto` (right), `md:flex-1 md:pl-6` (left) or `items-center gap-6` (center). Don't rely on those classes there: center the menu items on each `li` (`flex items-center`), or a link next to a taller item (a dropdown, a button) sits at the top.
+
 ## Interactive collection filters and pagination
 
 Use collectionFilter for control bindings, collectionOptions for escaped dynamic
@@ -45,7 +47,12 @@ provided by distinct options; do not invent them.
 
 ## Reveals and carousels
 
-Reveal: `sr`, `sr-up`, `sr-group`, `sr-item`, `sr-delay-*`.
+Reveal: `sr` plus `sr-origin-top|bottom|left|right` (where it comes from;
+`sr-left` means it moves left, so it comes from the right), `sr-dist-*` (px),
+`sr-dur-*`, `sr-delay-*` (ms), `sr-scale-*`, `sr-opacity-*`; `sr-group` with
+`sr-item` children and `sr-interval-*` staggers. Put them on the element that
+moves, and only on HTML elements: on an `<svg>` the helper can't measure it and
+it stays invisible (the validator checks); wrap the SVG or use an `<img>`.
 
 Carousel (renderer guide, "Carousel"; `cms_contract` kind `renderer`):
 
@@ -67,6 +74,11 @@ and an explicit basis (`flex-[0_0_100%]`, `md:flex-[0_0_33.333%]`). The runtime
 builds the dots (`cms-carousel-dot`); color them with
 `--carousel-dot-color` / `--carousel-dot-active-color` on the dots element.
 Match the original's arrows, dots, autoplay, interval and fade.
+Arrows and dots must be inside the `data-carousel` element (the helper only
+finds controls there; the validator checks). Pad the slides, not the root.
+Never put `data-carousel-autoplay` on a carousel that can have one slide: on
+the public site the autoplay setup fails on it and stops every carousel after
+it. Make autoplay an option field, off by default.
 
 Sticky and shrinking headers: `cms-nav-sticky` on the nav root pins
 `cms-nav-main` (the Hub canvas adds `fixed inset-x-0 top-0` to it; give it

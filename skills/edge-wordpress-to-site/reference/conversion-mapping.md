@@ -36,7 +36,7 @@ globals, so blocks use the theme name.
 | `background.image` | An `image` field (the section's background), rendered as a cover `<img>` behind the content or `bg-cover` style; an option field when only some uses have one |
 | `overlay` | An absolutely positioned layer `bg-black/50` (opacity × 100) |
 | `background.colorToken` | `bg-<theme name>` from the step 6 mapping; a hex without a token maps to the nearest theme color |
-| `animation` (fadeIn, fadeInUp, ...; Divi `animation_style`) | Scroll reveal classes (`sr` with the origin: `fadeInUp` → from bottom, Divi `slide` → `sr-up`) |
+| `animation` (Divi `animation_style` + direction/duration/delay/intensity; Elementor `_animation` such as fadeInUp, slideInLeft) | `scripts/reveal.mjs` turns it into `sr` classes: `sr-origin-<from>` (Divi `slideLeft` and `slideInLeft` come from the left; `fadeInUp` from the bottom), `sr-dist-*`, `sr-dur-*`, `sr-delay-*`, `sr-scale-*` for zooms. Put them on the element that moves |
 | `hiddenOn` | `hidden md:block` style visibility classes |
 | `anchor` | `id` on the section (menu links to `#anchor` keep working) |
 
@@ -59,7 +59,7 @@ The `origin` names the Elementor widget, Divi module (`et_pb_blurb`) or block
 | `iconBox` (icon-box), `imageBox` (image-box) | Repeated in columns → an `array` of `{ icon/image, title, text, url }` | `cols3*:[iconBox]` is one array block, not three fields |
 | `list` (icon-list) | `array` of `{ text, url }` | Shared icon in the template |
 | `testimonial` | `quote`, `name`, `role`, `image` | Several in a row → array |
-| `gallery` (image-gallery, gallery) | `array` of images | Grid columns from `columns` |
+| `gallery` (image-gallery, gallery, Divi gallery, core/gallery) | `array` of images with `title`/`caption` | The original's grid or masonry layout, column count and width, image proportions, titles and captions (Divi shows each attachment's title unless `showTitles` is false); `lightbox: true` adds the scoped lightbox script (SKILL.md step 8) |
 | `carousel` (image-carousel, media-carousel), `slider` (slides; Divi slider, fullwidth slider, fullwidth gallery) | `array` of slides (image, alt, heading, text, button) | The carousel helper's full structure (edge-block-package `chrome-and-helpers.md`): the widget's `behavior` gives arrows → `data-carousel-prev`/`-next`, dots → `data-carousel-dots`, autoplay → `data-carousel-autoplay` with `data-carousel-interval`, loop, fade → `data-carousel-transition="fade"`. A slide's `overlay` color becomes an overlay layer in the nearest theme color at that opacity |
 | `testimonials` (testimonial-carousel, reviews; Divi slider of quotes) | `array` of `{ quote, name, role, image }` | Same carousel helper and controls; a single testimonial stays static |
 | `video` | `url` | Responsive 16:9 iframe from the YouTube/Vimeo id; self-hosted video stays a link (videos are uploaded in the Hub by a person) |
@@ -85,3 +85,14 @@ rich text through `rewriteHtml` (links to new paths, images to Hub URLs),
 images as Hub URLs from the ledger with their alt text, links through
 `linkMap`. Empty Elementor fields stay empty; the block's template handles
 an empty optional field without leaving empty markup.
+
+## Design settings (every widget)
+
+Each widget's `style.design` carries the builder's own design settings: Divi
+`*_font` (family|weight|italic|uppercase|underline), `*_font_size` per device,
+`*_text_color`, `*_line_height`, `*_letter_spacing`, `image_icon_width`,
+`max_width`, `module_alignment`, `custom_margin`/`custom_padding` and every
+`custom_css_*`; Elementor every `*typography_*` group, colors, widths, sizes,
+spacing and `custom_css`. Use them for the block's classes (sizes as
+arbitrary values when the theme scale has no match) and per-item values (an
+icon width field), and confirm against `layout-probe.js`.

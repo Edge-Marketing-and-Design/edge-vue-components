@@ -12,6 +12,7 @@
 //   analysis/plan.md         the whole picture for the person and the agent
 //
 //   node analyze.mjs --snapshot importfiles/<site>/wordpress
+import { revealClasses } from './reveal.mjs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -228,10 +229,15 @@ export function collectBehaviors(snapshot, docs) {
       if (widget.behavior) out.push({ kind: widget.behavior.kind, where: doc.key, title: doc.title, origin: widget.origin, ...widget.behavior, ...(widget.type === 'slider' ? { slides: widget.content.slides.length, overlays: widget.content.slides.map(s => s.overlay?.value).filter(Boolean) } : {}) })
       else if (widget.type === 'postList') out.push({ kind: 'posts', where: doc.key, title: doc.title, origin: widget.origin, postType: widget.content.postType, count: widget.content.count })
       else if (['accordion', 'tabs'].includes(widget.type)) out.push({ kind: widget.type, where: doc.key, title: doc.title, origin: widget.origin, items: widget.content.items.length })
-      if (widget.style?.animation) {
-        const same = out.find(b => b.kind === 'reveal' && b.where === doc.key && b.animation === widget.style.animation)
-        if (same) same.count++
-        else out.push({ kind: 'reveal', where: doc.key, title: doc.title, animation: widget.style.animation, count: 1 })
+      for (const animation of [widget.style?.animation, widget.style?.mediaAnimation].filter(Boolean)) {
+        const classes = revealClasses(animation)
+        const target = animation.target || null
+        const same = out.find(b => b.kind === 'reveal' && b.where === doc.key && b.classes === classes && b.widget === widget.type && (b.target || null) === target)
+        if (same) {
+          same.count++
+          same.ids.push(widget.id)
+        }
+        else out.push({ kind: 'reveal', where: doc.key, title: doc.title, widget: widget.type, ...(target ? { target } : {}), animation, classes, count: 1, ids: [widget.id] })
       }
     }
   }
@@ -345,6 +351,24 @@ export function collectMedia(snapshot, refs) {
   }
   if (snapshot.site.logo) add(snapshot.site.logo.url, snapshot.site.logo.id, snapshot.site.logo.alt, 'site:logo')
   if (snapshot.site.siteIcon) add(snapshot.site.siteIcon.url, snapshot.site.siteIcon.id, '', 'site:icon')
+  // Images only the rendered pages know: theme and plugin graphics in <img>,
+  // inline styles, stylesheets in the page, and inline scripts (hover swaps,
+  // sliders). They aren't in the media library but the rebuild uses them.
+  const host = (() => { try { return new URL(snapshot.site.url).host.replace(/^www\./, '') } catch { return '' } })()
+  const known = new Set([...byUrl.keys()].map(url => url.replace(/^https?:\/\/(www\.)?/, '')))
+  for (const [key, html] of Object.entries(snapshot.pages || {})) {
+    const head = String(html).split(/<header\b|id="main-header"/)[0].length
+    for (const match of String(html).matchAll(/(?:https?:)?\/\/[^"'()\s<>]+?\.(?:png|jpe?g|gif|webp|svg)(?=["'()\s<>?])/gi)) {
+      let url = match[0].startsWith('//') ? `https:${match[0]}` : match[0]
+      url = url.replace(/\\\//g, '/')
+      const bare = url.replace(/^https?:\/\/(www\.)?/, '')
+      if (!host || !bare.startsWith(host) || !/\/wp-content\/(themes|plugins|uploads)\//.test(bare) || /\/(emoji|gravatar|wp-includes)\//.test(bare)) continue
+      if (known.has(bare) || known.has(originalUploadUrl(url).replace(/^https?:\/\/(www\.)?/, ''))) continue
+      known.add(bare)
+      add(url, null, '', `page-html:${key}${match.index < head ? ':head' : ''}`)
+      byUrl.get(url) && (byUrl.get(url).asset = /\/wp-content\/(themes|plugins)\//.test(bare) ? 'theme or plugin file' : 'upload not in the content')
+    }
+  }
   for (const entry of byUrl.values()) entry.usedIn = [...new Set(entry.usedIn)]
   return [...byUrl.values()]
 }

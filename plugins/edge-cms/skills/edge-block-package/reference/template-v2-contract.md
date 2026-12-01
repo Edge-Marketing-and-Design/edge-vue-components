@@ -235,6 +235,50 @@ there:
   literal utility classes keyed to them (`data-[active=true]:bg-accent`).
 - Keep it accessible: real buttons, keyboard and focus support, ARIA roles
   for tabs and disclosures.
+- Swapping an image: the public renderer adds a responsive `srcset` and
+  `sizes` to every `<img>`, and `srcset` wins over `src`, so change both (the
+  same image-service URL with the other image id) and preload the other
+  version at the same `srcset`/`sizes`. Changing only `src` shows nothing on
+  the public site (the validator checks).
+- Content a script shows later (a tab panel, an accordion body) gets no
+  scroll reveal: the reveal helper sets hidden elements up and never runs
+  them. Play the entrance from the script when the panel opens (for example
+  `el.animate(...)`, ending visible).
+
+## Pitfalls the renderer won't warn about
+
+- Inside `{{#for x in list}}`, `item.` in a condition is the loop entry, not
+  the block: put block-level conditions outside the loop (for example on
+  the track or list element, with arbitrary variants like
+  `lg:[&>*]:flex-[0_0_20%]`), or use the loop variable. The validator checks.
+- Number fields render with thousands separators (`3,000`): don't use them
+  inside attributes a script parses (`data-carousel-interval`); use an
+  option or text field.
+- A `posts` Data Source reads the published post index, whose records hold
+  `title`, `blurb`, `name`, `featuredImage`, `type`, `tags`, `event` and
+  `doc_created_at` (set to the publish time when a post is published), not
+  `publishedAt`. Order post lists by `doc_created_at` and show the date with
+  `date(post.doc_created_at, {...})`; `publishedAt` is empty there, so lists
+  ordered or dated by it come out unsorted and dateless.
+- Place a block with every field's value, defaults included: a field left
+  out of an instance's values can render a value from the page context
+  instead of the schema default (an unset `title` showed the newest post's
+  title).
+- The Hub refuses a placement whose manual array is empty. Give every
+  manual array a default item, and hide optional content (a form, a row of
+  buttons) with an option field rather than an empty list. The validator
+  checks.
+- Percentage grid columns that add up to 100% overflow once there is a
+  `gap` (`grid-cols-[22%_20%_...]` plus `gap-6` pushes the last column off
+  the page): use `fr` units.
+- An image sized only by `max-w-full` collapses to zero width inside a
+  shrink-to-fit parent (`mx-auto block` in a grid cell, a flex item): give
+  the wrapper the width and the image `w-full`.
+- Fonts load only from Google Fonts, Typekit, Edge's file host or `data:`
+  URLs (the renderer's content security policy). A custom font (one that
+  isn't on Google Fonts) goes into the theme CSS as `@font-face` with a
+  `data:` URL; icon fonts (Font Awesome) don't load, so icons are inline
+  SVG.
 
 ## Prohibited output
 

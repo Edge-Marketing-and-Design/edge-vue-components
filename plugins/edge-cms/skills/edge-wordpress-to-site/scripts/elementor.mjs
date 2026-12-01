@@ -1,3 +1,4 @@
+import { fromElementor } from './reveal.mjs'
 // Normalizes Elementor layout JSON (sections/columns or containers) into one
 // shape the skill builds blocks from:
 //
@@ -111,7 +112,7 @@ function boxStyle(settings, tokens, collect, where) {
     if (responsive(settings, key)) style[camel(key)] = responsive(settings, key)
   if (settings.border_border) style.border = { type: settings.border_border, width: responsive(settings, 'border_width'), color: settingValue(settings, 'border_color', tokens).value }
   if (settings.box_shadow_box_shadow_type === 'yes') style.shadow = true
-  if (settings.animation || settings._animation) style.animation = settings.animation || settings._animation
+  if (fromElementor(settings)) style.animation = fromElementor(settings)
   if (settings.css_classes || settings._css_classes) style.cssClasses = settings.css_classes || settings._css_classes
   if (settings._element_id) style.anchor = settings._element_id
   // Elementor Pro sticky (sections, containers, widgets) and motion effects.
@@ -123,6 +124,27 @@ function boxStyle(settings, tokens, collect, where) {
 }
 
 const camel = key => key.replace(/_(\w)/g, (_, c) => c.toUpperCase())
+
+// Every widget's design settings, whatever the widget: each typography group
+// (title_typography_font_size, typography_font_weight, ...), colors, sizes and
+// widths, spacing and custom CSS, so blocks match the original's sizes.
+export function elementorDesign(settings = {}) {
+  const text = {}
+  const box = {}
+  for (const [key, value] of Object.entries(settings)) {
+    if (value === '' || value === null || value === undefined || key.startsWith('__') || /_hover|_animation|^_?element_id|^motion_fx/.test(key)) continue
+    let m
+    if ((m = /^(\w*?)_?typography_(font_family|font_size|font_weight|text_transform|font_style|line_height|letter_spacing)(_tablet|_mobile)?$/.exec(key))) {
+      const group = (text[m[1] || 'text'] ||= {})
+      group[`${m[2].replace(/_(\w)/g, (_, c) => c.toUpperCase())}${m[3] === '_tablet' ? 'Tablet' : m[3] === '_mobile' ? 'Phone' : ''}`] = value?.size !== undefined ? `${value.size}${value.unit || 'px'}` : value
+    }
+    else if (/(^|_)(width|height|size|space|spacing|gap|max_width|min_height|image_size|icon_size|border_radius)(_tablet|_mobile)?$/.test(key) && (typeof value !== 'object' || value?.size !== undefined || value?.top !== undefined))
+      box[key] = value?.size !== undefined ? `${value.size}${value.unit || 'px'}` : value
+    else if (/_color$/.test(key) && typeof value === 'string') box[key] = value
+    else if (key === 'custom_css' || key === '_css_classes') box[key] = value
+  }
+  return prune({ text: Object.keys(text).length ? text : null, ...box })
+}
 
 function typography(settings, prefix, tokens) {
   const family = settingValue(settings, `${prefix}_font_family`, tokens)
@@ -157,15 +179,22 @@ function carouselBehavior(s) {
 const WIDGETS = {
   heading: (s, c) => ({ type: 'heading', content: { text: text(s.title), level: s.header_size || 'h2', link: linkRef(s.link) }, style: { align: responsive(s, 'align'), color: color(s, 'title_color', c.tokens), typography: typography(s, 'typography', c.tokens) } }),
   'text-editor': (s, c) => ({ type: 'richtext', content: { html: text(s.editor) }, style: { align: responsive(s, 'align'), color: color(s, 'text_color', c.tokens), typography: typography(s, 'typography', c.tokens) } }),
-  image: (s, c) => ({ type: 'image', content: { image: imageRef(s.image, c.collect, c.where), caption: s.caption_source === 'custom' ? text(s.caption) : s.caption_source === 'attachment' ? 'attachment' : null, link: s.link_to === 'custom' ? linkRef(s.link) : s.link_to === 'file' ? { url: s.image?.url, newTab: false } : null, size: s.image_size || null }, style: { align: responsive(s, 'align'), width: responsive(s, 'width') } }),
+  image: (s, c) => ({ ...(s.link_to === 'file' && s.open_lightbox !== 'no' ? { behavior: { kind: 'lightbox', source: 'Elementor image linked to file' } } : {}), type: 'image', content: { image: imageRef(s.image, c.collect, c.where), caption: s.caption_source === 'custom' ? text(s.caption) : s.caption_source === 'attachment' ? 'attachment' : null, link: s.link_to === 'custom' ? linkRef(s.link) : s.link_to === 'file' ? { url: s.image?.url, newTab: false } : null, size: s.image_size || null }, style: { align: responsive(s, 'align'), width: responsive(s, 'width') } }),
   button: (s, c) => ({ type: 'button', content: { text: text(s.text), link: linkRef(s.link), icon: iconRef(s.selected_icon) }, style: { align: responsive(s, 'align'), size: s.size || null, variant: s.button_type || null, background: color(s, 'background_color', c.tokens), color: color(s, 'button_text_color', c.tokens) } }),
   icon: (s, c) => ({ type: 'icon', content: { icon: iconRef(s.selected_icon), link: linkRef(s.link) }, style: { align: responsive(s, 'align'), color: color(s, 'primary_color', c.tokens) } }),
   'icon-box': (s, c) => ({ type: 'iconBox', content: { icon: iconRef(s.selected_icon), title: text(s.title_text), text: text(s.description_text), link: linkRef(s.link), titleLevel: s.title_size || 'h3' }, style: { position: s.position || 'top', align: responsive(s, 'text_align'), iconColor: color(s, 'primary_color', c.tokens) } }),
   'image-box': (s, c) => ({ type: 'imageBox', content: { image: imageRef(s.image, c.collect, c.where), title: text(s.title_text), text: text(s.description_text), link: linkRef(s.link), titleLevel: s.title_size || 'h3' }, style: { position: s.position || 'top', align: responsive(s, 'text_align') } }),
   'icon-list': (s, c) => ({ type: 'list', content: { items: (s.icon_list || []).map(item => ({ text: text(item.text), icon: iconRef(item.selected_icon), link: linkRef(item.link) })) }, style: { layout: s.view || 'traditional', iconColor: color(s, 'icon_color', c.tokens) } }),
   testimonial: (s, c) => ({ type: 'testimonial', content: { quote: text(s.testimonial_content), name: text(s.testimonial_name), role: text(s.testimonial_job), image: imageRef(s.testimonial_image, c.collect, c.where), link: linkRef(s.link) }, style: { align: s.testimonial_alignment || null } }),
-  'image-gallery': (s, c) => ({ type: 'gallery', content: { images: (s.wp_gallery || []).map((image, i) => imageRef(image, c.collect, `${c.where}:${i}`)).filter(Boolean), columns: Number(s.gallery_columns) || null, link: s.gallery_link || null } }),
-  gallery: (s, c) => ({ type: 'gallery', content: { images: (s.gallery || []).map((image, i) => imageRef(image, c.collect, `${c.where}:${i}`)).filter(Boolean), columns: s.columns ?? null } }),
+  // Linked to the file with the lightbox on (Elementor's default) opens Elementor's lightbox.
+  'image-gallery': (s, c) => {
+    const lightbox = (s.gallery_link || 'file') === 'file' && s.open_lightbox !== 'no'
+    return { ...(lightbox ? { behavior: { kind: 'lightbox', source: 'Elementor basic gallery' } } : {}), type: 'gallery', content: { images: (s.wp_gallery || []).map((image, i) => imageRef(image, c.collect, `${c.where}:${i}`)).filter(Boolean), columns: Number(s.gallery_columns) || null, link: s.gallery_link || null, lightbox, showTitles: Boolean(s.gallery_display_caption && s.gallery_display_caption !== 'none') } }
+  },
+  gallery: (s, c) => {
+    const lightbox = (s.link_to || 'file') === 'file' && s.open_lightbox !== 'no'
+    return { ...(lightbox ? { behavior: { kind: 'lightbox', source: 'Elementor Pro gallery' } } : {}), type: 'gallery', content: { images: (s.gallery || []).map((image, i) => imageRef(image, c.collect, `${c.where}:${i}`)).filter(Boolean), columns: s.columns ?? null, layout: s.gallery_layout || 'grid', lightbox, showTitles: Boolean(s.overlay_title && s.overlay_title !== '') } }
+  },
   'image-carousel': (s, c) => ({ type: 'carousel', content: { images: (s.carousel || []).map((image, i) => imageRef(image, c.collect, `${c.where}:${i}`)).filter(Boolean), slidesToShow: responsive(s, 'slides_to_show'), autoplay: s.autoplay !== 'no', loop: s.infinite !== 'no', navigation: s.navigation || 'both' }, behavior: carouselBehavior(s) }),
   'media-carousel': (s, c) => ({ type: 'carousel', content: { images: (s.slides || []).map((slide, i) => imageRef(slide.image, c.collect, `${c.where}:${i}`)).filter(Boolean), slidesToShow: responsive(s, 'slides_per_view') }, behavior: carouselBehavior(s) }),
   'loop-carousel': s => ({ type: 'postList', content: { postType: s.post_query_post_type || 'post', count: Number(s.posts_per_page) || null, loopTemplateId: s.template_id || null, layout: 'slider' }, behavior: carouselBehavior(s) }),
@@ -258,7 +287,7 @@ export function normalizeWidget(element, ctx) {
     return { kind: 'widget', id: element.id, type: 'templateRef', origin: 'template', converted: true, content: { templateId: Number(settings.template_id) || null }, style: {} }
   }
   const handler = WIDGETS[element.widgetType]
-  const common = boxStyle(settings, ctx.tokens, ctx.collect, where)
+  const common = { ...boxStyle(settings, ctx.tokens, ctx.collect, where), design: elementorDesign(settings) }
   if (!handler) {
     collectImages(settings, ctx.collect, where)
     return { kind: 'widget', id: element.id, type: 'custom', origin: element.widgetType, converted: false, content: { settings }, style: common, review: 'No automatic converter: rebuild it from the rendered HTML and the screenshot.' }

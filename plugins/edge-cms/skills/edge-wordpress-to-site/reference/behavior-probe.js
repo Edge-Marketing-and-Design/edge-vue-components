@@ -5,6 +5,10 @@
 //   pinned layers (top bar, main header) with their heights and backgrounds;
 // - carousels: library, slide count, arrows, dots, autoplay, fade, overlays;
 // - overlays: colored layers over backgrounds and slides;
+// - animations: every animation that ran while scrolling, with where it comes
+//   from and the matching sr classes (load reference/animation-recorder.js as
+//   navigate_page's initScript first); entrances: animation markers by class;
+// - lightboxes: images that open larger on click, hover overlays and captions;
 // - interactions: elements with hover/click handlers (jQuery) and :hover CSS
 //   rules that show, hide or swap content (tabs, hover cards, accordions).
 async () => {
@@ -123,10 +127,54 @@ async () => {
       const sel = rule.selectorText || ''
       if (!sel.includes(':hover') || /(^|,)\s*(a|button|\.button|\.btn)[^,]*:hover/.test(sel) || /nav|menu|header|footer/.test(sel)) continue
       const changes = ['display', 'opacity', 'visibility', 'background-image', 'transform', 'max-height', 'height'].filter(prop => rule.style?.getPropertyValue(prop))
-      if (changes.length) hoverRules.push({ selector: sel.slice(0, 160), changes, matches: document.querySelectorAll(sel.replace(/:hover/g, '')).length })
+      if (changes.length) {
+        // Removing :hover can leave an invalid selector (:not(:hover) -> :not()).
+        let matches = 0
+        try { matches = document.querySelectorAll(sel.replace(/:not\(:hover\)/g, '').replace(/:hover/g, '')).length } catch { matches = null }
+        hoverRules.push({ selector: sel.slice(0, 160), changes, matches })
+      }
     }
   }
+  // Entrance animations (Divi, Elementor, AOS, WOW/animate.css): what moves
+  // in, from where, how long. Each becomes the sr classes on that element.
+  const fromName = name => { const m = /(Up|Down|Left|Right|Top|Bottom)/.exec(name || ''); return m ? ({ Up: 'bottom', Down: 'top', Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' })[m[1]] : 'center' }
+  const entrances = [...document.querySelectorAll('.et_animated, .et_pb_animation_top, .et_pb_animation_bottom, .et_pb_animation_left, .et_pb_animation_right, .elementor-invisible, [data-settings*="_animation"], [data-aos], .wow, .animate__animated')].slice(0, 60).map(el => {
+    const cls = String(el.className)
+    let name = /\b(slide|fade|zoom|bounce|flip|fold|roll)(Top|Bottom|Left|Right|Center)?\b/.exec(cls)?.[0] || /et_pb_animation_(top|bottom|left|right)/.exec(cls)?.[1] || el.getAttribute('data-aos') || ''
+    try { name ||= JSON.parse(el.getAttribute('data-settings') || '{}')._animation || '' } catch {}
+    name ||= /\banimate__(\w+)/.exec(cls)?.[1] || ''
+    const from = /^(top|bottom|left|right)$/.test(name) ? name : fromName(name.replace(/^[a-z]+/, m => m) )
+    const s = getComputedStyle(el)
+    const img = el.matches('img') ? el : el.querySelector('img')
+    return { selector: path(el), name, from, duration: s.animationDuration !== '0s' ? s.animationDuration : (el.getAttribute('data-aos-duration') || null), what: img ? `image ${img.getAttribute('src')?.split('/').pop()} ${img.naturalWidth}x${img.naturalHeight}` : el.tagName.toLowerCase(), text: text(el).slice(0, 40) }
+  })
+  // Lightboxes: images that open larger on click (Divi/Magnific, Elementor,
+  // core "Expand on click", Fancybox, GLightbox, Lightbox2, or a plain link
+  // from a thumbnail to the image file).
+  const lightboxLinks = [...document.querySelectorAll('a[href]')].filter(a => a.querySelector('img') && /\.(jpe?g|png|gif|webp)(\?|$)/i.test(a.getAttribute('href')) || a.matches('[data-elementor-open-lightbox="yes"], [data-lightbox], [data-fancybox], .glightbox, .et_pb_lightbox_image, .mfp-image'))
+  const lightboxes = {
+    count: lightboxLinks.length + document.querySelectorAll('.et_pb_gallery_grid .et_pb_gallery_item, [data-wp-interactive="core/image"]').length,
+    library: document.querySelector('.et_pb_gallery_grid, .et_pb_lightbox_image') || window.jQuery?.magnificPopup ? 'divi (magnific)' : document.querySelector('[data-elementor-open-lightbox], .elementor-lightbox') ? 'elementor' : document.querySelector('[data-wp-interactive="core/image"]') ? 'core' : document.querySelector('[data-fancybox]') ? 'fancybox' : document.querySelector('.glightbox') ? 'glightbox' : document.querySelector('[data-lightbox]') ? 'lightbox2' : lightboxLinks.length ? 'plain links to image files' : null,
+    hoverOverlay: Boolean(document.querySelector('.et_overlay, .elementor-gallery-item__overlay, .gallery-item:hover')),
+    captions: [...document.querySelectorAll('.et_pb_gallery_title, .et_pb_gallery_caption, figcaption, .elementor-image-gallery .gallery-caption')].slice(0, 12).map(el => text(el)),
+  }
+  // Animations seen while scrolling the whole page (animation-recorder.js,
+  // loaded as navigate_page's initScript, catches the first screen's too).
+  for (let y = 0; y < document.body.scrollHeight; y += Math.round(innerHeight / 3)) {
+    window.scrollTo(0, y)
+    await sleep(250)
+  }
+  await sleep(800)
+  window.scrollTo(0, 0)
+  const originOf = name => /(Bottom|Up)\b|Bottom|Up$/.test(name) ? 'bottom' : /(Top|Down)/.test(name) ? 'top' : /Left/.test(name) ? 'left' : /Right/.test(name) ? 'right' : 'center'
+  const toMs = value => Math.round(parseFloat(value || '0') * (/ms$/.test(value || '') ? 1 : 1000))
+  const animations = (window.__edgeAnimations || []).map(({ key, ...entry }) => {
+    const from = entry.kind === 'animation' ? originOf(entry.name) : 'bottom'
+    const duration = toMs(String(entry.duration).split(',')[0])
+    return { ...entry, from, classes: ['sr', from === 'center' ? null : `sr-origin-${from}`, from === 'center' ? 'sr-dist-0' : 'sr-dist-40', duration ? `sr-dur-${duration}` : null, toMs(entry.delay) ? `sr-delay-${toMs(entry.delay)}` : null].filter(Boolean).join(' ') }
+  })
+  const recorder = Boolean(window.__edgeAnimations)
   const customScripts = [...document.scripts].filter(s => s.src && /themes\/[^/]*child|wp-content\/themes\/(?!Divi\/|twenty)/i.test(s.src)).map(s => s.src)
 
-  return { url: location.href, header: headerResult, carousels, overlays, interactions, hoverRules, customScripts }
+  return { url: location.href, header: headerResult, carousels, overlays, animations, recorder, entrances, lightboxes, interactions, hoverRules, customScripts }
 }
