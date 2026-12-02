@@ -13,10 +13,7 @@ const {
   readPublishedVersions,
   validateVersionRequest,
 } = require('./helpers/cmsFrontCacheAuthority')
-const {
-  deliverNext,
-  bootstrapDestination,
-} = require('./helpers/cmsFrontCacheStore')
+const { drainDestinations } = require('./helpers/cmsFrontCacheDrain')
 const { fanoutPublication } = require('./kv/frontCachePublication')
 
 // Backend-only transport for a frontend-owned service-binding adapter.
@@ -131,26 +128,7 @@ exports.drain = onSchedule(
         }
       }
     }
-    const startedAt = Date.now()
-    for (const destination of config.destinations) {
-      if (Date.now() - startedAt > 90000)
-        break
-      try {
-        await bootstrapDestination(db, destination)
-      }
-      catch {
-        logger.error('Front cache bootstrap requires attention', {
-          destinationId: destination.id,
-        })
-        continue
-      }
-      const outcome = await deliverNext(db, destination)
-      if (outcome.status === 'blocked' || outcome.status === 'missing-secret')
-        logger.error('Front cache delivery requires attention', {
-          destinationId: destination.id,
-          outcome: outcome.status,
-          httpStatus: outcome.httpStatus || null,
-        })
-    }
+    const summary = await drainDestinations({ db, destinations: config.destinations, logger })
+    logger.info('Front cache destination drain complete', summary)
   },
 )

@@ -140,6 +140,15 @@ ID, immutable payload and contiguous sequence per destination/site. HTTP is
 outside these transactions. A leased delivery is acknowledged only for a 200
 body with matching `eventId`, `ok: true` and a valid `epoch`.
 
+The scheduled drain checks up to three independent destinations concurrently,
+with at most one delivery attempt per stream per pass. Existing stream leases,
+sequence ordering and retry delays still govern delivery. A matching bootstrap ID
+and persisted `bootstrapThrough` skip repeated bootstrap site/receipt/dedup reads;
+unacknowledged bootstrap jobs still go through normal delivery. A changed
+`bootstrapId` performs the usual fresh bootstrap. Destination failures are logged
+without preventing other destinations from being checked. A summary reports idle,
+acknowledged, retry and error counts plus destination-processing time.
+
 The worker sends a full-site receipt plus the changed record receipt (null for
 a confirmed deletion). Shared themes fan out to published consuming sites;
 explicit public org collections conservatively fan out within the organization.

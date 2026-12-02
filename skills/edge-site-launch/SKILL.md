@@ -185,6 +185,10 @@ Existing public receipts can be replayed with the operator-only
 `edge/scripts/backfill-front-cache.cjs` (explicit site allowlist; dry-run by
 default). Queueing it is not proof of completion: verify committed receipts and
 receiver acknowledgements. It replays already-published projections, not drafts.
+For delivery checks, inspect pending/blocked streams and acknowledgement progress.
+The scheduled drain checks up to three destinations concurrently and skips an
+already-queued matching bootstrap; an idle execution can still take database
+round trips. Duration alone does not prove a delivery failure.
 
 ## Do not
 
