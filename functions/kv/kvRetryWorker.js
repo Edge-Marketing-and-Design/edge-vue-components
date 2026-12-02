@@ -60,6 +60,9 @@ async function runKvOperation(payload) {
   if (!op || !key)
     throw new Error('Invalid KV retry payload: missing op/key')
 
+  if (op === 'replayPublicMirror')
+    return require('./frontCachePublication').replayPublicMirror({ db, key, documentPath: payload.documentPath, eventId: payload.eventId })
+
   if (op === 'completeFrontCachePublication') {
     if (!await isSourceStateCurrent(db, payload.publication?.sourceState)) {
       await require('./frontCachePublication').cancelMirror({ db, logger, publication: payload.publication })

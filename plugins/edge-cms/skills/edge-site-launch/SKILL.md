@@ -181,6 +181,10 @@ Each Hub supplies its own server-only `HUB_INVALIDATION_URL` and
 `HUB_INVALIDATION_SECRET`; never copy another Hub's values into a block, public
 config or tracked environment file. These values alone do not enable delivery:
 the per-site registry and delivery mode must also be approved/configured.
+Existing public receipts can be replayed with the operator-only
+`edge/scripts/backfill-front-cache.cjs` (explicit site allowlist; dry-run by
+default). Queueing it is not proof of completion: verify committed receipts and
+receiver acknowledgements. It replays already-published projections, not drafts.
 
 ## Do not
 

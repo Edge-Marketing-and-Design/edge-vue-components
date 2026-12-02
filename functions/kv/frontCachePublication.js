@@ -132,10 +132,41 @@ async function fanoutPublication(db, publication, env = process.env) {
     .set({ fanout: true }, { merge: true })
 }
 
+async function replayPublicMirror({ db, key, documentPath, eventId, loadHandlers = () => require('../cms') }) {
+  const path = String(documentPath || '')
+  let target
+  const page = path.match(/^organizations\/([\w-]+)\/sites\/([\w-]+)\/(published|published_posts)\/([\w-]+)$/)
+  const theme = path.match(/^organizations\/([\w-]+)\/themes\/([\w-]+)$/)
+  if (page) {
+    const [, orgId, siteId, collection, id] = page
+    const post = collection === 'published_posts'
+    if (key === `${post ? 'posts' : 'pages'}:${orgId}:${siteId}:${id}`)
+      target = { handler: post ? 'onPostWritten' : 'onPublishedPageWritten', params: { orgId, siteId, [post ? 'postId' : 'pageId']: id } }
+  }
+  else if (theme) {
+    const [, orgId, themeId] = theme
+    if (key === `themes:${orgId}:${themeId}`)
+      target = { handler: 'onThemeWritten', params: { orgId, themeId } }
+  }
+  if (!target || !/^[\w.-]{1,160}$/.test(String(eventId || '')))
+    throw new Error('Invalid public mirror replay')
+  const snapshot = await db.doc(path).get()
+  if (!snapshot.exists)
+    return { status: 'source-missing' }
+  const handler = loadHandlers()[target.handler]?.run
+  if (typeof handler !== 'function')
+    throw new Error('Public mirror handler unavailable')
+  // Reuse the actual mirror with current SDK snapshots, not caller-supplied bytes.
+  // Equal before/after preserves theme output without manufacturing version bumps.
+  await handler({ id: `front-cache-backfill-${eventId}`, params: target.params, data: { before: snapshot, after: snapshot } })
+  return { status: 'replayed' }
+}
+
 module.exports = {
   prepareMirror,
   cancelMirror,
   finishMirror,
   finishSite,
   fanoutPublication,
+  replayPublicMirror,
 }

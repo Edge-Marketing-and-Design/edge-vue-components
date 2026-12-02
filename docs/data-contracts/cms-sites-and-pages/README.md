@@ -194,6 +194,8 @@ fields, numeric versions and the site's generated `revision` remain unchanged.
 Draft/private mirrors do not enter this integration. Completion checkpoints are
 written only after the public mirror's final generation marker succeeds; sites
 checkpoint after the full site projection and hostname pointers complete.
+The controlled public backfill queues these same mirrors with current server
+snapshots; it does not modify source documents or mark queued work complete.
 
 The optional server-owned frontend registry sends ordered, durable invalidation
 jobs without making publishing wait for the frontend. A prelaunch 404 keeps the

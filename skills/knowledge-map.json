@@ -12,6 +12,7 @@
         "functions/helpers/cmsFrontCache*.js",
         "edge/functions/kv/frontCachePublication.js",
         "functions/kv/frontCachePublication.js",
+        "edge/scripts/backfill-front-cache.cjs",
         { "path": "edge/functions/kv/kvMirror.js", "diffPattern": "ublication|publicCollection|serializedValue|materialized" },
         { "path": "functions/kv/kvMirror.js", "diffPattern": "ublication|publicCollection|serializedValue|materialized" },
         { "path": "edge/functions/kv/kvRetryWorker.js", "diffPattern": "FrontCache|ublication|materialized" },
