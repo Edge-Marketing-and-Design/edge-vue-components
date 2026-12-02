@@ -70,8 +70,10 @@ Required rules:
 - Use `richtext(value)` only for trusted CMS rich-text Inputs.
 - Use plain `#for` loops for manual Input arrays.
 - Template v2 conditions use triple braces and a JSON object.
-- A condition reads data only through `item` or a loop alias (the enclosing
-  loop's or an ancestor loop's, `card.link` above). Outside loops `item` is
+- A condition reads data only through `item` or an enclosing `#for` or
+  `{{{#entries:alias}}}` alias (including ancestor loops, `card.link` above).
+  An entries condition can test `folderEntry.key` inside that entries body;
+  the alias is not in scope after its closing `{{{/entries}}}`. Outside loops `item` is
   the block's values, so test a field as `item.eyebrow`; a bare `eyebrow` is
   always false and the `else` branch renders (`grammar.condition-scope`).
   Inside a loop `item` is the current entry and the block's own fields can't
@@ -192,6 +194,10 @@ form; outside addresses (`https://`, `mailto:`, `tel:`, `#section`) are kept.
   invented address.
 - Values written by `page.setValues` must already be in that form; the check
   refuses `/about` and names `/about/`.
+- Literal internal page links in markup also use the trailing slash, for example
+  `href="/{{ menuItem.name }}/"`. Slashless markup produces `links.trailing-slash`;
+  schema defaults and block/page values produce `links.value-trailing-slash`
+  warnings. File URLs, API paths and Nuxt-internal paths are exempt.
 - A plain `text` Input written as a whole `href` gets the
   `schema.link-picker` warning. `mailto:{{ email }}` and `tel:{{ phone }}`
   stay `text`.

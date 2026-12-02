@@ -418,6 +418,23 @@
       ]
     },
     {
+      "id": "search-health-scripts",
+      "name": "Search health audit scripts (crawler render, Search Console, audit history)",
+      "code": [
+        "edge/skills/edge-search-health/scripts/crawler-render.mjs",
+        "edge/skills/edge-search-health/scripts/search-console.mjs",
+        "edge/skills/edge-search-health/scripts/google-auth.mjs",
+        "edge/skills/edge-search-health/scripts/audit.mjs",
+        "edge/skills/edge-search-health/scripts/url-checks.mjs",
+        "edge/skills/edge-search-health/scripts/web-vitals.mjs"
+      ],
+      "documents": [
+        { "path": "edge/skills/edge-search-health/SKILL.md", "says": "Render modes and failure rules, Search Console checks, traffic thresholds, report location and scheduling" },
+        { "path": "edge/skills/edge-search-health/reference/search-console-setup.md", "says": "Credential kinds, file location and the scope the scripts request" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "3. Post-launch (the live domain)", "says": "Which launch items run the crawler render and the audit, and their commands" }
+      ]
+    },
+    {
       "id": "site-export",
       "name": "Published site shape the standalone export reads (post routes, post type keys, KV keys)",
       "code": [
