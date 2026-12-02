@@ -291,6 +291,10 @@ async function queueDelivery(db, publication, destination, now = Date.now()) {
 async function bootstrapDestination(db, destination) {
   if (destination.mode === 'disabled')
     return { status: 'disabled' }
+  const stream = (await db.doc(streamPath(destination.id, destination.siteKey)).get()).data()
+  if (stream?.bootstrapId === (destination.bootstrapId || 'initial')
+    && Number.isSafeInteger(stream.bootstrapThrough) && stream.bootstrapThrough > 0)
+    return { status: 'already-queued' }
   const site = (await db.doc(sitePath(destination.siteKey)).get()).data()
   if (!site)
     return { status: 'waiting-for-site-checkpoint' }

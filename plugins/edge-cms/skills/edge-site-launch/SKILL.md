@@ -181,6 +181,10 @@ Each Hub supplies its own server-only `HUB_INVALIDATION_URL` and
 `HUB_INVALIDATION_SECRET`; never copy another Hub's values into a block, public
 config or tracked environment file. These values alone do not enable delivery:
 the per-site registry and delivery mode must also be approved/configured.
+For delivery checks, inspect pending/blocked streams and acknowledgement progress.
+The scheduled drain checks up to three destinations concurrently and skips an
+already-queued matching bootstrap; an idle execution can still take database
+round trips. Duration alone does not prove a delivery failure.
 
 ## Do not
 
