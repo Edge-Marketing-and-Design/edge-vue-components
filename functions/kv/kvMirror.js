@@ -292,7 +292,13 @@ function createRedactedEventView(event, redactionTree) {
 async function runKvPayload(operation) {
   if (operation?.op === 'putCollectionVersion') {
     const materialized = materializeCollectionVersionOperation(operation)
-    return kv.put(materialized.key, materialized.value, materialized.opts)
+    await kv.put(materialized.key, materialized.value, materialized.opts)
+    if (operation.publication) {
+      await require('./frontCachePublication').finishMirror({
+        db, logger, publication: operation.publication, marker: materialized, enqueue: enqueueKvRetry,
+      })
+    }
+    return
   }
   if (operation?.op === 'put')
     return kv.put(operation.key, operation.value, operation.opts)
@@ -338,6 +344,7 @@ function createKvMirrorHandler({
   serialize = json,
   redactedFields = [],
   makeAfterMirrorOperation,
+  publicCollection = false,
   timeoutSeconds = 180,
 }) {
   const redactionTree = buildRedactionTree(redactedFields)
@@ -360,6 +367,19 @@ function createKvMirrorHandler({
     const indexingEnabled = typeof makeIndexKeys === 'function'
     const manifestKey = indexingEnabled ? `idx:manifest:${canonicalKey}` : null
     const phases = []
+    const sourceState = sourceStateFromEvent(event)
+    let publication = null
+    // Only published CMS paths (or an explicitly opted-in public mirror).
+    // Existing private/user mirrors retain their original bytes and behavior.
+    if (publicCollection || /^organizations\/[^/]+\/(?:themes\/[^/]+|sites\/[^/]+\/(?:published|published_posts)\/[^/]+)$/.test(sourceState?.path || '')) {
+      const prepared = await require('./frontCachePublication').prepareMirror({
+        db, logger, canonicalKey, sourceState, serialized: after?.exists ? serialize(data) : null,
+        eventId: event.id, publicCollection,
+      })
+      publication = prepared?.publication || null
+      if (prepared && after?.exists)
+        publication.serializedValue = prepared.serialized
+    }
 
     if (!after?.exists) {
       let keys = [canonicalKey]
@@ -386,7 +406,9 @@ function createKvMirrorHandler({
       const metaValue = (redactedMetaCandidate && typeof redactedMetaCandidate === 'object')
         ? { ...redactedMetaCandidate, canonical: canonicalKey }
         : baseMeta
-      const serializedData = serialize(data)
+      const serializedData = publication?.serializedValue || serialize(data)
+      if (publication)
+        delete publication.serializedValue
       phases.push([{
         op: 'put',
         key: canonicalKey,
@@ -448,7 +470,8 @@ function createKvMirrorHandler({
       canonicalKey,
       deleted: !after?.exists,
     })
-    const sourceState = sourceStateFromEvent(event)
+    if (publication && versionOperation)
+      versionOperation.publication = publication
     const finalizationPayload = {
       op: 'finalizeMirror',
       key: versionOperation?.key || canonicalKey,
@@ -461,6 +484,8 @@ function createKvMirrorHandler({
 
     if (!await isSourceStateCurrent(db, sourceState)) {
       logger.log('KV mirror skipped for superseded Firestore event', { document, canonicalKey })
+      if (publication)
+        await require('./frontCachePublication').cancelMirror({ db, logger, publication })
       return
     }
 
@@ -505,6 +530,7 @@ function createKvMirrorHandlerFromFields({
   metaKeyTruncate = {},
   serialize = json,
   redactedFields = [],
+  publicCollection = false,
 }) {
   if (!uniqueKey || typeof uniqueKey !== 'string') {
     throw new Error('createKvMirrorHandlerFromFields requires uniqueKey (e.g. "{orgId}:{siteId}")')
@@ -611,6 +637,7 @@ function createKvMirrorHandlerFromFields({
     makeMetadata: metadataKeys.length ? makeMetadata : undefined,
     serialize,
     redactedFields,
+    publicCollection,
     timeoutSeconds: 180,
   })
 }

@@ -1,0 +1,25 @@
+{
+  "destinations": [
+    {
+      "id": "frontend-project",
+      "siteKey": "sites:ORG:SITE",
+      "endpointEnv": "HUB_INVALIDATION_URL",
+      "secretEnv": "HUB_INVALIDATION_SECRET",
+      "mode": "disabled",
+      "bootstrapId": "initial",
+      "readers": {
+        "site": "site-revision",
+        "page": "page-receipt",
+        "post": "post-receipt",
+        "theme": "theme-receipt"
+      }
+    }
+  ],
+  "authorities": [
+    {
+      "id": "frontend-project",
+      "secretEnv": "CMS_FRONT_CACHE_AUTHORITY_SECRET",
+      "sites": ["sites:ORG:SITE"]
+    }
+  ]
+}

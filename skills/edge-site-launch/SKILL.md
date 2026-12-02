@@ -137,6 +137,23 @@ done; then verify what you can:
    person steps and who did them, MyStats, and what is still open. Keep
    `launch-results.json` beside it so a later re-check can compare.
 
+## Optional frontend cache integration
+
+Ordinary site publication does not enable outer HTML caching. If the developer
+explicitly includes it in a launch, use
+`edge/docs/engineering/front-cache-publication.md` as the operator checklist:
+verify public receipt replay, the completed site checkpoint, every bootstrap
+batch and acknowledgement, authoritative version coverage, and real managed
+HIT/purge behavior in staging. Keep fills disabled until all gates pass.
+Unverified collection projections or unsupported renderer/provider sources are
+incomplete, not healthy. A prelaunch 404 preserves queued delivery; it does not
+prove invalidation works. Configuration, secrets and activation are person steps,
+not actions this skill takes. Do not opt additional frontends into a rollout.
+Each Hub supplies its own server-only `HUB_INVALIDATION_URL` and
+`HUB_INVALIDATION_SECRET`; never copy another Hub's values into a block, public
+config or tracked environment file. These values alone do not enable delivery:
+the per-site registry and delivery mode must also be approved/configured.
+
 ## Do not
 
 - Publish, release, change domains, DNS or site settings that change live

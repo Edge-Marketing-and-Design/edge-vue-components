@@ -60,6 +60,22 @@ async function runKvOperation(payload) {
   if (!op || !key)
     throw new Error('Invalid KV retry payload: missing op/key')
 
+  if (op === 'completeFrontCachePublication') {
+    if (!await isSourceStateCurrent(db, payload.publication?.sourceState)) {
+      await require('./frontCachePublication').cancelMirror({ db, logger, publication: payload.publication })
+      return
+    }
+    return require('../helpers/cmsFrontCacheStore').completePublication(db, payload.publication, payload.marker)
+  }
+  if (op === 'completeFrontCacheSite') {
+    const { statePath } = require('./siteResolution')
+    const checkpoint = (await db.doc(statePath(key)).get()).data()
+    if (checkpoint?.revision !== payload.site?.revision || checkpoint?.pendingHosts?.length
+      || checkpoint?.frontCacheCompletionId !== payload.site?.completionId)
+      return
+    return require('../helpers/cmsFrontCacheStore').completeSitePublication(db, payload.site)
+  }
+
   // Do not replay pre-upgrade site payloads into KV. Their event can be old,
   // and the new writer must own both canonical and hostname records together.
   const sourceSite = String(payload?.sourceState?.path || '').match(/^organizations\/([^/]+)\/published-site-settings\/([^/]+)$/)
@@ -79,6 +95,8 @@ async function runKvOperation(payload) {
         key,
         sourcePath: payload?.sourceState?.path || '',
       })
+      if (payload.versionOperation?.publication)
+        await require('./frontCachePublication').cancelMirror({ db, logger, publication: payload.versionOperation.publication })
       return
     }
 
@@ -97,7 +115,11 @@ async function runKvOperation(payload) {
 
   if (op === 'putCollectionVersion') {
     const materialized = materializeCollectionVersionOperation(payload)
-    return kv.put(materialized.key, materialized.value, materialized.opts)
+    await kv.put(materialized.key, materialized.value, materialized.opts)
+    if (payload.publication) {
+      await require('./frontCachePublication').finishMirror({ db, logger, publication: payload.publication, marker: materialized, enqueue: enqueueKvRetry })
+    }
+    return
   }
   if (op === 'put')
     return kv.put(key, payload.value, payload.opts)

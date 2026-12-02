@@ -2,7 +2,7 @@
 
 Status: in use for every site the CMS publishes.
 
-Last verified: 2026-11-11, renderer consumption of splash, sitemap and hostname resolution checked against emd-cms-front main; site resolution queue and writer lease recovery
+Last verified: 2026-12-02, additive frontend-cache receipts and completed-publication tracking checked with local unit tests; prior renderer and site-resolution contracts unchanged
 
 A site is an organization's website: its settings, menus and domains, and
 the draft pages assembled from block instances. Publishing copies a page or
@@ -185,6 +185,31 @@ Defaults come from `blankPagePayload` (a blank page) and
 
 Every mirror writes `{ canonical }` metadata on its index keys and keeps an
 `idx:manifest:` entry per canonical key (`functions/kv/kvMirror.js`).
+
+### Frontend cache publication integration
+
+Published page and post JSON, and the public theme projection, gain an additive
+`publicationRevision` receipt after their public mirrors run. Existing KV keys,
+fields, numeric versions and the site's generated `revision` remain unchanged.
+Draft/private mirrors do not enter this integration. Completion checkpoints are
+written only after the public mirror's final generation marker succeeds; sites
+checkpoint after the full site projection and hostname pointers complete.
+
+The optional server-owned frontend registry sends ordered, durable invalidation
+jobs without making publishing wait for the frontend. A prelaunch 404 keeps the
+exact job queued; it is not a purge acknowledgement. With no registry configured,
+there are no outbound requests. The authenticated version authority reads current
+published Firestore inputs and completed checkpoints, not KV or the frontend's
+notification-fed fence; unsupported or unbootstrapped coverage returns incomplete.
+Destination URLs and bearer credentials are server-only, per-Hub environment
+settings (`HUB_INVALIDATION_URL`, `HUB_INVALIDATION_SECRET`); they are not stored
+on site documents. Setting them does not create or enable any destinations.
+
+This does not enable outer caching. Existing receipt replay, verified collection
+projection/baseline coverage, the frontend's private adapter, and staged managed
+cache tests are activation prerequisites. See
+[Published versions and frontend cache invalidation](../../engineering/front-cache-publication.md)
+for configuration, supported coverage and recovery rules.
 
 ### Exact hostname resolution and published revisions
 

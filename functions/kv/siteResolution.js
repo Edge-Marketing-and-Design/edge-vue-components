@@ -79,6 +79,7 @@ async function loadPublication(db, orgId, siteId) {
   delete data.cacheVerification
   delete data.revision
   delete data.publishedAt
+  const settingsReceipt = `sha256:${hash(data)}`
   // Page removal otherwise leaves an obsolete pageVersions entry. Resolve the
   // current published pages rather than depending on every UI writer doing it.
   const sourcePageVersions = data.pageVersions || {}
@@ -87,7 +88,7 @@ async function loadPublication(db, orgId, siteId) {
   const revision = `sha256:${hash({ site: data, sourcePageVersions, pages: dependencies })}`
   const publishedAt = new Date(Math.max(timestamp(site), ...pages.docs.map(timestamp))).toISOString()
   const siteKey = siteKeyFor(orgId, siteId)
-  return { orgId, siteId, siteKey, revision, publishedAt, data, document: { ...data, revision, publishedAt }, hosts: sorted((Array.isArray(data.domains) ? data.domains : []).flatMap(servedHosts)) }
+  return { orgId, siteId, siteKey, revision, publishedAt, settingsReceipt, pageReceipts: Object.fromEntries(dependencies), data, document: { ...data, revision, publishedAt }, hosts: sorted((Array.isArray(data.domains) ? data.domains : []).flatMap(servedHosts)) }
 }
 
 // Every caller (including legacy queued site writes) enters the same global
@@ -186,6 +187,7 @@ async function reconcileSiteResolution({ db, kv, orgId, siteId, touchedHosts = [
       if (current?.path === sourcePath(orgId, siteId)) candidates.add(host)
     }
     const visited = new Set()
+    const resolvedHosts = new Map()
     while ([...candidates].some(host => !visited.has(host))) {
       const host = [...candidates].find(host => !visited.has(host))
       visited.add(host)
@@ -204,6 +206,7 @@ async function reconcileSiteResolution({ db, kv, orgId, siteId, touchedHosts = [
       // Resolve every host from current ownership, including cleanup candidates.
       // A late event for an old site can therefore repair, never disable, a new owner.
       if (stable(await get(resolutionKey(host))) !== stable(value)) await put(resolutionKey(host), value)
+      resolvedHosts.set(host, value)
     }
     for (const result of processed.values()) {
       const { ref, publication, indexKeys } = result
@@ -212,9 +215,28 @@ async function reconcileSiteResolution({ db, kv, orgId, siteId, touchedHosts = [
           event: { id: publication?.revision || owner }, canonicalKey: result.key, deleted: !publication,
         }))
         await put(operation.key, operation.value, operation.opts)
+        result.marker = operation
       }
       await checkLease()
-      await ref.set({ hosts: publication?.hosts || [], indexKeys, revision: publication?.revision || null, publishedAt: publication?.publishedAt || null, completed: true, pendingHosts: [], pendingIndexKeys: [] }, { merge: true })
+      const routingRevision = hash(result.hosts.map(host => [host, resolvedHosts.get(host) || disabledRecord()]))
+      const completionId = hash({ siteKey: result.key, revision: publication?.revision || null, routingRevision, generation: result.marker?.opts?.metadata?.generation || null })
+      await ref.set({ hosts: publication?.hosts || [], indexKeys, revision: publication?.revision || null, publishedAt: publication?.publishedAt || null, completed: true, pendingHosts: [], pendingIndexKeys: [], frontCacheCompletionId: completionId }, { merge: true })
+      await require('./frontCachePublication').finishSite({
+        db,
+        site: {
+          siteKey: result.key, orgId: result.key.split(':')[1], siteId: result.key.split(':')[2],
+          revision: publication?.revision || null, version: publication ? String(publication.data.version ?? 1) : null,
+          hosts: publication?.hosts || [], theme: publication?.data.theme || '',
+          menus: publication?.data.menus || {}, settingsReceipt: publication?.settingsReceipt || null,
+          pageReceipts: publication?.pageReceipts || {}, publishedAt: publication?.publishedAt || null,
+          routingRevision, completionId, checkpointPath: ref.path,
+          marker: result.marker || null,
+        },
+        enqueue: async payload => {
+          const { Firestore } = require('../config.js')
+          await db.collection('topic-queue').add({ topic: process.env.KV_RETRY_TOPIC || 'kv-mirror-retry', payload, minuteDelay: 1, retry: 0, timestamp: Firestore.FieldValue.serverTimestamp() })
+        },
+      })
     }
     return { siteKey: siteKeyFor(orgId, siteId), hosts: candidates.size }
   }

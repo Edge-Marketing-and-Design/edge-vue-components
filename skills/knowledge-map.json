@@ -3,6 +3,27 @@
   "version": 1,
   "areas": [
     {
+      "id": "front-cache-publication",
+      "name": "Completed publication receipts, version authority and frontend invalidation outbox",
+      "code": [
+        "edge/functions/cmsFrontCache.js",
+        "functions/cmsFrontCache.js",
+        "edge/functions/helpers/cmsFrontCache*.js",
+        "functions/helpers/cmsFrontCache*.js",
+        "edge/functions/kv/frontCachePublication.js",
+        "functions/kv/frontCachePublication.js",
+        { "path": "edge/functions/kv/kvMirror.js", "diffPattern": "ublication|publicCollection|serializedValue|materialized" },
+        { "path": "functions/kv/kvMirror.js", "diffPattern": "ublication|publicCollection|serializedValue|materialized" },
+        { "path": "edge/functions/kv/kvRetryWorker.js", "diffPattern": "FrontCache|ublication|materialized" },
+        { "path": "functions/kv/kvRetryWorker.js", "diffPattern": "FrontCache|ublication|materialized" }
+      ],
+      "documents": [
+        { "path": "edge/docs/engineering/front-cache-publication.md", "says": "Completion tracking, backward compatibility, registry, sequence/bootstrap/retry contracts, scoped authority and incomplete-coverage gates" },
+        { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Frontend cache publication integration", "says": "Additive public receipts and producer-side integration, with no automatic frontend activation" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "Optional frontend cache integration", "says": "Producer/cache integration needs explicit activation and staging; incomplete version coverage is not readiness" }
+      ]
+    },
+    {
       "id": "splash-screen-settings",
       "name": "Splash screen site settings and preview",
       "code": [
