@@ -181,10 +181,24 @@ Each Hub supplies its own server-only `HUB_INVALIDATION_URL` and
 `HUB_INVALIDATION_SECRET`; never copy another Hub's values into a block, public
 config or tracked environment file. These values alone do not enable delivery:
 the per-site registry and delivery mode must also be approved/configured.
+Existing public receipts can be replayed with the operator-only
+`edge/scripts/backfill-front-cache.cjs` (explicit site allowlist; dry-run by
+default). Queueing it is not proof of completion: verify committed receipts and
+receiver acknowledgements. It replays already-published projections, not drafts.
 For delivery checks, inspect pending/blocked streams and acknowledgement progress.
 The scheduled drain checks up to three destinations concurrently and skips an
 already-queued matching bootstrap; an idle execution can still take database
 round trips. Duration alone does not prove a delivery failure.
+Automatic Worker routing is a separate server deployment opt-in:
+`CMS_CACHE_ROUTING_ENABLED=true` and `CMS_CACHE_WORKER`, using the deployment's
+existing Pages project. It can register newly published sites with the existing
+notification outbox; no new frontend registration endpoint is required. Follow
+`edge/docs/engineering/cache-worker-routing.md`: wait for published pointers,
+bootstrap/purge ACKs, active Pages and proxied managed-zone DNS before attaching
+routes. Missing routing readiness leaves the website on Pages. Routing status
+is separate from Pages connectivity; this flag does not enable HTML cache fills.
+Provider permissions and live warm-cache/cleanup behavior still need a person-led
+deployment check; local unit tests are not evidence of a successful live launch.
 
 ## Do not
 

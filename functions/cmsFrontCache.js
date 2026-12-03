@@ -14,6 +14,7 @@ const {
   validateVersionRequest,
 } = require('./helpers/cmsFrontCacheAuthority')
 const { drainDestinations } = require('./helpers/cmsFrontCacheDrain')
+const { readRoutingDestinations } = require('./helpers/cmsCacheRoutingConfig')
 const { fanoutPublication } = require('./kv/frontCachePublication')
 
 // Backend-only transport for a frontend-owned service-binding adapter.
@@ -97,7 +98,7 @@ exports.drain = onSchedule(
     concurrency: 1,
   },
   async () => {
-    const config = readConfiguration()
+    const config = await readRoutingDestinations(db)
     const pending = await db
       .collection('cms-front-cache-publications')
       .where('status', '==', 'pending')

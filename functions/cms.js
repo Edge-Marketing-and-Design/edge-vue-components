@@ -38,6 +38,9 @@ const { resolveSubmittedUserRouting } = require('./helpers/submittedUserRouting'
 const { verifyHistoryIdentity, appendIdentityHistory } = require('./helpers/historyIdentity')
 const { createDomainConnection, connectionFields, normalizeStoredSiteDomains } = require('./helpers/cmsDomainConnection')
 const { reconcileMembershipAuthDomains } = require('./helpers/cmsAuthDomains')
+const { createCacheRouteClient, publicHostname } = require('./helpers/cmsCacheRoutes')
+const { enqueueRouting, createRoutingService, loadOwner, jobPath, siteKeyFromPath } = require('./helpers/cmsCacheRouting')
+const { routingEmulator, routingEnabled } = require('./helpers/cmsCacheRoutingConfig')
 
 const SITE_AI_TOPIC = 'site-ai-bootstrap'
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || ''
@@ -706,19 +709,50 @@ const normalizeSavedSiteDomains = async (ref) => {
 const getDomainConnection = () => createDomainConnection({ axios, accountId: CF_ACCOUNT_ID, token: CLOUDFLARE_PAGES_API_TOKEN, project: CLOUDFLARE_PAGES_PROJECT })
 const addCloudflarePagesDomain = domain => getDomainConnection().ensure(domain)
 
+const requestCacheRouting = async ({ hosts = [], formerSiteKeys = [], removePagesFor = '' }) => {
+  if (routingEmulator())
+    return false
+  const normalized = [...new Set(hosts.flatMap(domain => {
+    const apex = getCloudflareApexDomain(normalizeDomain(domain))
+    return [apex, getCloudflarePagesDomain(apex)]
+  }).map(publicHostname).filter(Boolean))]
+  const selected = []
+  for (const host of normalized) {
+    if (routingEnabled() || (await db.doc(jobPath(host)).get()).exists)
+      selected.push(host)
+  }
+  if (!selected.length)
+    return false
+  await enqueueRouting({ db, hosts: selected, formerSiteKeys, removePagesFor, pagesProject: CLOUDFLARE_PAGES_PROJECT })
+  return true
+}
+
 const removeCloudflarePagesDomain = async (domain, context = {}) => {
-  if (!CF_ACCOUNT_ID || !CLOUDFLARE_PAGES_API_TOKEN || !CLOUDFLARE_PAGES_PROJECT) {
+  const pagesProject = context.pagesProject || CLOUDFLARE_PAGES_PROJECT
+  if (!context.cacheReconciled && publicHostname(domain)) {
+    const formerSiteKey = context.orgId && context.siteId ? `sites:${context.orgId}:${context.siteId}` : ''
+    const owner = await loadOwner(db, domain)
+    // A delayed removal must never disconnect a currently published owner.
+    if (owner?.published || (owner && owner.siteKey !== formerSiteKey))
+      return { ok: true, retained: true }
+    const cleanup = (await db.doc(jobPath(domain)).get()).data()
+    if (formerSiteKey && cleanup?.pagesRemovedFor === formerSiteKey && !cleanup.rules?.length)
+      return { ok: true, alreadyRemoved: true }
+    if (await requestCacheRouting({ hosts: [domain], formerSiteKeys: [formerSiteKey], removePagesFor: formerSiteKey }))
+      return { ok: false, error: 'Cache route and Pages cleanup queued for retry.' }
+  }
+  if (!CF_ACCOUNT_ID || !CLOUDFLARE_PAGES_API_TOKEN || !pagesProject) {
     logger.warn('Cloudflare Pages domain removal skipped: missing env vars', {
       domain,
       missingAccount: !CF_ACCOUNT_ID,
       missingToken: !CLOUDFLARE_PAGES_API_TOKEN,
-      missingProject: !CLOUDFLARE_PAGES_PROJECT,
+      missingProject: !pagesProject,
       ...context,
     })
     return { ok: false, error: 'Cloudflare Pages env vars missing.' }
   }
 
-  const url = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/${CLOUDFLARE_PAGES_PROJECT}/domains/${domain}`
+  const url = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/${encodeURIComponent(pagesProject)}/domains/${domain}`
   try {
     const response = await axios.delete(url, {
       timeout: 8000,
@@ -755,6 +789,15 @@ const removeCloudflarePagesDomain = async (domain, context = {}) => {
     return { ok: false, error: errorMessage || 'Cloudflare Pages domain removal error.' }
   }
 }
+
+const getCacheRoutingService = () => createRoutingService({
+  db,
+  client: createCacheRouteClient({ axios, accountId: CF_ACCOUNT_ID, token: CLOUDFLARE_PAGES_API_TOKEN }),
+  readPages: domain => getDomainConnection().read(domain),
+  ensurePages: async domain => getDomainConnection().verify(domain, await getDomainConnection().ensure(domain)),
+  refreshSite: options => require('./kv/siteResolution').runSiteResolution(options),
+  removePages: (domain, project) => removeCloudflarePagesDomain(domain, { cacheReconciled: true, pagesProject: project, trigger: 'cache-routing-cleanup' }),
+})
 
 const cloudflareDnsHeaders = () => ({
   'Authorization': `Bearer ${CLOUDFLARE_PAGES_API_TOKEN}`,
@@ -2424,6 +2467,32 @@ exports.drainSiteResolution = onSchedule(
   async () => {
     const { runPendingSiteResolutions } = require('./kv/siteResolutionQueue')
     await runPendingSiteResolutions()
+  },
+)
+
+exports.drainCacheRouting = onSchedule(
+  { schedule: 'every 1 minutes', timeoutSeconds: 180, maxInstances: 1, concurrency: 1 },
+  async () => {
+    const results = await getCacheRoutingService().drain()
+    logger.info('Cache routing reconciliation complete', {
+      checked: results.length,
+      active: results.filter(result => result.status === 'active').length,
+      unavailable: results.filter(result => ['unavailable', 'conflict'].includes(result.status)).length,
+    })
+  },
+)
+
+exports.syncCacheRoutingFromDomainRegistry = onDocumentWritten(
+  { document: 'domain-registry/{domain}', timeoutSeconds: 60, retry: true },
+  async (event) => {
+    const before = event.data?.before?.data() || {}
+    const after = event.data?.after?.data() || {}
+    const ownership = data => [data.domain || '', data.sitePath || '', data.orgId || '', data.siteId || '']
+    // Status-only registry writes must not create an endless routing loop.
+    if (JSON.stringify(ownership(before)) === JSON.stringify(ownership(after)))
+      return
+    await requestCacheRouting({ hosts: [event.params.domain, before.domain, after.domain].filter(Boolean),
+      formerSiteKeys: [siteKeyFromPath(before.sitePath)].filter(Boolean) })
   },
 )
 
@@ -8531,6 +8600,7 @@ const syncSiteDomainRecords = async ({ orgId, siteId, domains, trigger = 'manual
   await Promise.all(registryWrites)
   if (interrupted)
     return { domains: [], allClear: false, skipped: true, reason: 'The published domains changed while checking. Check again.' }
+  await requestCacheRouting({ hosts: retryDomains })
 
   const remainingErrorDomains = []
   const remainingConnectionErrors = []
@@ -9548,13 +9618,17 @@ exports.mirrorDomainRegistryToOrg = onDocumentWritten(
 )
 
 exports.ensurePublishedSiteDomains = onDocumentWritten(
-  { document: 'organizations/{orgId}/published-site-settings/{siteId}', timeoutSeconds: 180 },
+  { document: 'organizations/{orgId}/published-site-settings/{siteId}', timeoutSeconds: 180, retry: true },
   async (event) => {
     const { orgId, siteId } = event.params
     const sitePath = `organizations/${orgId}/published-site-settings/${siteId}`
     const publishedRef = db.doc(sitePath)
     // Firestore events can arrive out of order. Reconcile current saved state.
     const currentSnap = await publishedRef.get()
+    await requestCacheRouting({ hosts: [
+      ...(event.data?.before?.data()?.domains || []),
+      ...(currentSnap.data()?.domains || []),
+    ], formerSiteKeys: currentSnap.exists ? [] : [`sites:${orgId}:${siteId}`] })
     if (!currentSnap.exists) {
       const draft = await db.doc(`organizations/${orgId}/sites/${siteId}`).get()
       if (!draft.exists) {

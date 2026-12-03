@@ -1,6 +1,6 @@
 # Published versions and frontend cache invalidation
 
-Last verified: 2026-12-02, local unit tests; no deployment or activation
+Last verified: 2026-12-02, public backfill and delivery/retry tests; per-Hub activation and HTML-cache readiness are separate operator decisions
 
 ## Ownership and compatibility
 
@@ -50,6 +50,33 @@ Tracked paths by default:
 - `organizations/{orgId}/themes/{themeId}` (the existing public projection only)
 - Completed `published-site-settings` projections through the site writer.
 
+### Backfill existing public receipts
+
+`edge/scripts/backfill-front-cache.cjs` is dry-run by default:
+
+```sh
+node edge/scripts/backfill-front-cache.cjs --project PROJECT --sites-file sites.json
+node edge/scripts/backfill-front-cache.cjs --project PROJECT --sites-file sites.json --run-id RUN --apply --production
+```
+
+The sites file is an explicit JSON array of full `sites:ORG:SITE` keys, at most
+50; match the receiving frontend's registered consumers. This operator script
+uses the existing gcloud sign-in through the deployment REST client (no new ADC
+login or credential file). It lists only published pages/posts and referenced
+themes, caps a run at 4000 records, and queues metadata-only `replayPublicMirror`
+jobs through the established topic queue. The retry worker validates each
+canonical key/path, loads the current SDK snapshot and invokes the existing
+public mirror. It never accepts serialized content from the operator. Equal
+before/after theme snapshots suppress artificial site-version bumps. Missing
+sources are skipped; actual mirror failures use the existing durable retries.
+
+Site reconciliation uses the existing coalesced site queue and serialized writer.
+No draft or published source document is rewritten by the backfill, and no receipt
+is marked complete merely because a job was queued. Verify completed record/site
+checkpoints and full bootstrap acknowledgements before allowing HTML cache fills.
+An interrupted operator run can be rerun with a fresh run ID; successful mirrors
+remain safe to replay. Reusing an ID with existing queue documents fails closed.
+
 An organization-level custom collection mirror can opt in with
 `publicCollection: true` on `createKvMirrorHandler` or
 `createKvMirrorHandlerFromFields`. It must use the canonical
@@ -98,6 +125,14 @@ mode remain required, so a Hub can prepare its environment before activation.
 Local hostnames, literal IPs, URL credentials, query strings and redirects are
 rejected; destination DNS and ownership remain operator responsibilities.
 Multiple frontends receive independent destination/site streams.
+
+The independent `CMS_CACHE_ROUTING_ENABLED=true` / `CMS_CACHE_WORKER` opt-in
+can register newly published, registry-owned sites in a backend-only routing
+registry. Notification drain and fanout combine those registrations with the
+explicit destinations below; explicit per-site entries (including disabled
+ones) take precedence. Automatic streams use the existing per-Hub invalidation
+environment bindings and remain available for final purges with routing off.
+This does not enable HTML fills. See [automatic route lifecycle](cache-worker-routing.md).
 
 - `disabled`: no requests or jobs for this destination.
 - `prelaunch`: normal delivery, but a 404 records `awaiting-frontend` quietly
@@ -187,7 +222,8 @@ never replace it with a cached or empty healthy version vector.
 ## Explicit activation gates (not silently implemented by enabling a flag)
 
 - Existing published records have no new receipts until their public mirrors
-  run. Bootstrap must replay/republish them through those established mirrors;
+  run. Bootstrap must replay them with the controlled public backfill above
+  (or republish through the established workflow);
   never fabricate successful receipts from source reads alone.
 - Collection generation values are recorded exactly on future successful
   writes, but a partial ledger is not a complete baseline. The authority requires

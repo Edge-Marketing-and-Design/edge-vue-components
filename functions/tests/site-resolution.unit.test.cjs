@@ -251,7 +251,7 @@ test('an unexpired abandoned lease blocks writes; an expired one can be reclaime
 
 test('all three trigger entrypoints queue site work, including deleted pages and old domain owners', async () => {
   const text = fs.readFileSync(require.resolve('../cms'), 'utf8')
-  const source = text.slice(text.indexOf('exports.onSiteWritten ='), text.indexOf('exports.onUserWritten ='))
+  const source = text.slice(text.indexOf('exports.onSiteWritten ='), text.indexOf('exports.drainCacheRouting ='))
   const entries = {}; const calls = []; const exports = {}
   vm.runInNewContext(source, { exports, db: { collection: () => ({ get: async () => ({ docs: [] }) }) }, onDocumentWritten: (options, handler) => { entries[options.document] = { options, handler }; return handler }, onSchedule: (_options, handler) => handler, require: () => ({ servedHosts, siteResolutionDisabled: () => false, requestSiteResolution: async args => calls.push(args), runPendingSiteResolutions: async () => calls.push('drain') }) })
   assert.equal(Object.keys(entries).length, 3)
