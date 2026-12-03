@@ -2,7 +2,7 @@
 
 Status: in use for every site the CMS publishes.
 
-Last verified: 2026-12-02, additive frontend-cache receipts and completed-publication tracking checked with local unit tests; prior renderer and site-resolution contracts unchanged
+Last verified: 2026-12-03, automatic cache-routing lifecycle and publication gates checked with local unit tests; no production routing deployment in this change
 
 A site is an organization's website: its settings, menus and domains, and
 the draft pages assembled from block instances. Publishing copies a page or
@@ -206,12 +206,45 @@ notification-fed fence; unsupported or unbootstrapped coverage returns incomplet
 Destination URLs and bearer credentials are server-only, per-Hub environment
 settings (`HUB_INVALIDATION_URL`, `HUB_INVALIDATION_SECRET`); they are not stored
 on site documents. Setting them does not create or enable any destinations.
+The separate automatic-routing opt-in can register new published site identities
+server-side using these bindings; explicit destination settings still win.
 
 This does not enable outer caching. Existing receipt replay, verified collection
 projection/baseline coverage, the frontend's private adapter, and staged managed
 cache tests are activation prerequisites. See
 [Published versions and frontend cache invalidation](../../engineering/front-cache-publication.md)
 for configuration, supported coverage and recovery rules.
+
+### Automatic cache Worker routes
+
+`CMS_CACHE_ROUTING_ENABLED=true` and `CMS_CACHE_WORKER` opt this deployment into
+automatic exact-host routes for its existing `CLOUDFLARE_PAGES_PROJECT`. This is
+separate from enabling frontend HTML fills. Other deployments default off, and
+Functions emulators never reconcile provider routes.
+
+`cms-cache-routing-hosts/{hostname}` holds durable per-host generation, lease,
+former site identity, provider intent/IDs, cleanup and retry state outside the
+organization. `cms-cache-routing-sites/{sha256(siteKey)}` registers new published
+site identities with the existing notification outbox; it stores no secret or
+published content. Operator-provided destinations, including disabled ones,
+override automatic registration. Registered streams survive routing disablement
+so final invalidations can finish.
+
+Publish/domain reconciliation and ownership triggers queue work; the minute
+drain checks current published ownership, completes the existing site-resolution
+writer, waits for bootstrap/publication ACKs, verifies Pages activation and a
+proxied Pages CNAME in the longest active account zone, then creates the asset/API
+bypasses before the HTML Worker rule. Missing readiness leaves Pages in place.
+`domain-registry/{domain}.cacheRouting[hostname]` is independent status/reason
+telemetry, mirrored through existing org registry reads; it never changes the
+Pages `connectionStatus` or site `domainError`.
+
+Removal and reassignment purge the former identity before deleting owned HTML
+and bypass routes. Pages removal is deferred behind that cleanup; unpublishing
+alone retains Pages and hostname reservations. A stale job cannot disconnect a
+new owner. Uncertain mutations preserve intent, conflicting rules are never
+overwritten, and former receiver changes require coordinated migration. See
+[Automatic cache Worker routes](../../engineering/cache-worker-routing.md).
 
 ### Exact hostname resolution and published revisions
 
@@ -253,6 +286,9 @@ optional `touchedHosts` merged as a set so domain cleanup hints survive bursts.
 `cms-drainSiteResolution` checks every minute for work that has been quiet for
 three seconds and reconciles the latest saved state rather than an event
 payload. It removes the pending record only if its generation is unchanged.
+The cache-routing drain also reuses this same serialized writer to confirm
+current and former publication/pointer state before its route and purge gates;
+it does not introduce another KV publication format or writer.
 New work during a reconciliation survives for another pass. Busy or superseded
 work stays pending without surfacing an event error. Unexpected failures are
 logged and deferred. Site resolution can lag a publish by a scheduler interval

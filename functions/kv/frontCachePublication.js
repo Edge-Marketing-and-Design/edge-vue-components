@@ -1,7 +1,6 @@
 const {
   describePublication,
   publicDescriptor,
-  readConfiguration,
 } = require('../helpers/cmsFrontCacheProtocol')
 const {
   preparePublication,
@@ -102,7 +101,8 @@ async function fanoutPublication(db, publication, env = process.env) {
   if (publication?.status !== 'complete' || publication.fanout)
     return
   const { queueDelivery } = require('../helpers/cmsFrontCacheStore')
-  const config = readConfiguration(env)
+  const { readRoutingDestinations } = require('../helpers/cmsCacheRoutingConfig')
+  const config = await readRoutingDestinations(db, env)
   if (publication.kind !== 'site') {
     const {
       recordPath,

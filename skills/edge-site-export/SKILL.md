@@ -90,6 +90,11 @@ anything else from the renderer's sitemap and the links on every page. Old
 paths the renderer redirects become `_redirects` entries plus small redirect
 pages. A run takes about a minute for 30 pages.
 
+Automatic cache Worker routing does not change these published keys, menus or
+post indexes. Its hostname jobs and notification registrations are backend
+infrastructure, not export content. Do not copy them or change provider routes
+while exporting; domain detachment/cleanup remains a separate authorized task.
+
 ## 3. Work through the report
 
 Every warning in `export-report.json` has a code:

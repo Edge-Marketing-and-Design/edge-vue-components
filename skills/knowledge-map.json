@@ -3,6 +3,21 @@
   "version": 1,
   "areas": [
     {
+      "id": "cache-worker-routing",
+      "name": "Automatic cache Worker route lifecycle",
+      "code": [
+        "functions/helpers/cmsCacheRout*.js",
+        "edge/functions/helpers/cmsCacheRout*.js",
+        { "path": "functions/cms.js", "diffPattern": "CacheRout|cacheReconciled|pagesRemovedFor|loadOwner|jobPath|formerSiteKeys" },
+        { "path": "edge/functions/cms.js", "diffPattern": "CacheRout|cacheReconciled|pagesRemovedFor|loadOwner|jobPath|formerSiteKeys" }
+      ],
+      "documents": [
+        { "path": "edge/docs/engineering/cache-worker-routing.md", "says": "Opt-in routing, published ownership and ACK gates, durable per-host leases, safe adoption/cleanup, provider permissions and independent Pages status" },
+        { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Automatic cache Worker routes", "says": "Backend routing records, separate telemetry and automatic notification registration without changing public publication fields" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "Optional frontend cache integration", "says": "Routing is a deployment opt-in; missing cache availability leaves Pages working and requires no new site registration API" }
+      ]
+    },
+    {
       "id": "front-cache-publication",
       "name": "Completed publication receipts, version authority and frontend invalidation outbox",
       "code": [

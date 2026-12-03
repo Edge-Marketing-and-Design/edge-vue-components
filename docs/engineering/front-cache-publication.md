@@ -126,6 +126,14 @@ Local hostnames, literal IPs, URL credentials, query strings and redirects are
 rejected; destination DNS and ownership remain operator responsibilities.
 Multiple frontends receive independent destination/site streams.
 
+The independent `CMS_CACHE_ROUTING_ENABLED=true` / `CMS_CACHE_WORKER` opt-in
+can register newly published, registry-owned sites in a backend-only routing
+registry. Notification drain and fanout combine those registrations with the
+explicit destinations below; explicit per-site entries (including disabled
+ones) take precedence. Automatic streams use the existing per-Hub invalidation
+environment bindings and remain available for final purges with routing off.
+This does not enable HTML fills. See [automatic route lifecycle](cache-worker-routing.md).
+
 - `disabled`: no requests or jobs for this destination.
 - `prelaunch`: normal delivery, but a 404 records `awaiting-frontend` quietly
   and retries after 15 minutes. Publishing does not wait. The exact job remains
