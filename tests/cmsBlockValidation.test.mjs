@@ -10,10 +10,7 @@ import {
   QUICK_PICKS_TAG,
   blockTagFindings,
   buildSourceFixtures,
-  commonTypeRoles,
   normalizeBlockTagList,
-  normalizeTypeRoles,
-  sectionTypeRoleFindings,
   findUnbalancedHtml,
   findUnbalancedTemplateBlocks,
   isSlashlessPagePath,
@@ -517,63 +514,11 @@ test('a site-record lookup must use {siteId}, not a fixed site id', async () => 
   assert.equal(validateBlockDocument(block('{orgId}:{siteId}')).warnings.some(issue => issue.code === 'sources.site-id'), false)
 })
 
-const ROLES = { sectionTitle: 'cw-section__title', sectionIntro: 'cw-section__intro' }
-const sectionBlock = html => block({ content: html, template: html, schema: { heading: { type: 'text', label: 'Heading', value: 'Hi' }, intro: { type: 'richtext', label: 'Intro', value: '<p>Hi</p>' } } })
-const roleCodes = (html, typeRoles = ROLES) => codes(validateBlockDocument(sectionBlock(html), { typeRoles }).warnings).filter(code => code === 'type.section-role')
-
-test('type roles: themes without roles are not checked', () => {
-  const html = '<section><h2 class="text-[34px] leading-none">{{ heading }}</h2><div class="max-w-[58ch] text-[18px]">{{ richtext(intro) }}</div></section>'
-  assert.deepEqual(roleCodes(html, null), [])
-  assert.deepEqual(roleCodes(html, { sectionTitle: '', sectionIntro: '' }), [], 'empty roles are none')
-  assert.deepEqual(sectionTypeRoleFindings(html, undefined), [])
-})
-
-test('type roles: blocks using the role classes pass', () => {
-  const html = '<section><header class="text-center"><div class="cw-eyebrow">{{ heading }}</div><h2 class="cw-section__title mt-3 text-center text-brand">{{ heading }}</h2>\n  <div class="cw-section__intro mx-auto mt-5 text-center">{{ richtext(intro) }}</div></header></section>'
-  assert.deepEqual(roleCodes(html), [])
-  const column = '<section><h2 class="cw-section__title">{{ heading }}</h2><p class="cw-section__intro cw-section__intro--column mt-4">{{ heading }}</p></section>'
-  assert.deepEqual(roleCodes(column), [], 'width modifiers are part of the role')
-})
-
-test('type roles: own heading sizes or a missing role class warn', () => {
-  const findings = sectionTypeRoleFindings('<h2 class="cw-section__title text-[30px] md:text-[38px] lg:leading-[0.875]">{{ heading }}</h2>', ROLES)
-  assert.equal(findings.length, 1)
-  assert.match(findings[0].message, /cw-section__title.*text-\[30px\] md:text-\[38px\] lg:leading-\[0\.875\]/)
-  assert.deepEqual(roleCodes('<h2 class="font-sans font-bold uppercase text-brand">{{ heading }}</h2>'), ['type.section-role'], 'no role class')
-  assert.deepEqual(roleCodes('<h2 class="cw-section__title text-3xl leading-tight">{{ heading }}</h2>'), ['type.section-role'], 'named sizes override the role too')
-  assert.deepEqual(roleCodes('<h2 class="cw-section__title text-[#003E52] text-[var(--color-brand)]">{{ heading }}</h2>'), [], 'arbitrary colors are not sizes')
-})
-
-test('type roles: own intro sizes, line heights and widths warn', () => {
-  const html = '<h2 class="cw-section__title">{{ heading }}</h2>\n<p class="cw-body mx-auto mt-4 max-w-[640px] !text-[24px]">{{ heading }}</p>'
-  const findings = sectionTypeRoleFindings(html, ROLES)
-  assert.equal(findings.length, 1)
-  assert.match(findings[0].message, /cw-section__intro.*cw-body max-w-\[640px\] !text-\[24px\]/)
-  assert.deepEqual(roleCodes('<h2 class="cw-section__title">{{ heading }}</h2><div class="cw-section__intro max-w-[520px]">x</div>'), ['type.section-role'], 'a one-off width beside the role')
-  assert.deepEqual(roleCodes('<h2 class="cw-section__title">{{ heading }}</h2><div class="grid grid-cols-2 gap-4">x</div>'), [], 'a plain layout element after the heading is not an intro')
-  assert.deepEqual(roleCodes('<h2 class="cw-section__title">{{ heading }}</h2></header><p class="text-[18px]">x</p>'), [], 'only the element directly after the heading')
-})
-
-test('type roles: data-type-role="none" marks a deliberate exception', () => {
-  const html = '<h2 data-type-role="none" class="text-[72px]">{{ heading }}</h2><p class="text-[24px]">x</p><h2 class="cw-section__title">{{ heading }}</h2><p data-type-role="none" class="text-[13px]">x</p>'
-  assert.deepEqual(roleCodes(html), [])
-})
-
-test('type roles: template tokens and conditionals do not hide headings', () => {
-  const html = '{{{#if {"cond":"heading"} }}}<h2 class="{{ headingClass }} text-[40px]">{{ heading }}</h2>{{{/if}}}'
-  assert.deepEqual(roleCodes(html), ['type.section-role'])
-})
-
-test('type roles: normalized from theme documents', () => {
-  assert.deepEqual(normalizeTypeRoles({ sectionTitle: ' cw-section__title ', sectionIntro: 'two classes', extra: 'x' }), { sectionTitle: 'cw-section__title' })
-  assert.deepEqual(normalizeTypeRoles('{"sectionIntro":"cw-section__intro"}'), { sectionIntro: 'cw-section__intro' })
-  assert.equal(normalizeTypeRoles('not json'), null)
-  assert.equal(normalizeTypeRoles({ sectionTitle: '' }), null)
-  const a = { typeRoles: ROLES }
-  assert.deepEqual(commonTypeRoles([a, { typeRoles: { sectionTitle: 'cw-section__title', sectionIntro: 'other' } }]), { sectionTitle: 'cw-section__title' }, 'disagreeing roles are dropped')
-  assert.deepEqual(commonTypeRoles([a, { name: 'No roles' }]), ROLES, 'themes without roles do not cancel the check')
-  assert.equal(commonTypeRoles([{ name: 'No roles' }]), null)
-  assert.equal(commonTypeRoles([]), null)
+test('retired type roles: section headings and intros are not checked', () => {
+  const html = '<section><h2 class="text-[34px] leading-none">{{ heading }}</h2><div class="max-w-[58ch] text-[18px]">{{ heading }}</div></section>'
+  const doc = block({ content: html, template: html, schema: { heading: { type: 'text', label: 'Heading', value: 'Hi' } } })
+  const typeRoles = { sectionTitle: 'cw-section__title', sectionIntro: 'cw-section__intro' }
+  assert.deepEqual(codes(validateBlockDocument(doc, { typeRoles }).warnings).filter(code => code === 'type.section-role'), [])
 })
 
 // The renderer 301s every slashless HTML path to its trailing-slash URL, so a

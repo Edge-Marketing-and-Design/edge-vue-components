@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
-  commonTypeRoles,
   mergeValidationResults,
   normalizeBlockTagList,
   validateBlock,
@@ -91,7 +90,7 @@ export function createCmsToolService({
     db,
     limits: config,
     sanitizeValue,
-    validation: { validateBlock, commonTypeRoles, normalizeBlockTagList },
+    validation: { validateBlock, normalizeBlockTagList },
     blockDefinitionHash,
     loadRenderTemplate,
   })
