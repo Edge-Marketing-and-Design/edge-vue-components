@@ -9,6 +9,7 @@ exports.siteWebAnalytics = require('./siteWebAnalytics')
 // Site Analytics dashboard: Cloudflare Web Analytics and zone traffic for a site hostname.
 exports.siteAnalytics = require('./siteAnalytics')
 exports.cmsFrontCache = require('./cmsFrontCache')
+exports.cmsSiteReview = require('./cmsSiteReview')
 exports.listAgentContractNotes = require('./cmsAgentContractNotes').listAgentContractNotes
 exports.setAgentContractNote = require('./cmsAgentContractNotes').setAgentContractNote
 exports.clearAgentContractNote = require('./cmsAgentContractNotes').clearAgentContractNote

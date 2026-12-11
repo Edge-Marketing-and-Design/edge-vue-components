@@ -3,6 +3,22 @@
   "version": 1,
   "areas": [
     {
+      "id": "site-review",
+      "name": "Hub Site Review and non-destructive archive",
+      "code": [
+        "edge/components/cms/siteReview.vue", "edge/lib/cmsSiteReviewDemo.js", "edge/functions/cmsSiteReview.js", "functions/cmsSiteReview.js",
+        { "path": "edge/components/cms/page.vue", "diffPattern": "SiteReview|siteReview|ReviewPins|ReviewNotes|cms-page-editor-shell|buildScaledPreviewSurfaceStyle" },
+        { "path": "edge/components/cms/site.vue", "diffPattern": "SiteReview|siteReview|props[.]page && !isTemplateSite" },
+        { "path": "edge/components/cms/siteSettingsForm.vue", "diffPattern": "siteReview|site-review" },
+        { "path": "edge/routes/cms/dashboard/sites/*.vue", "diffPattern": "cms-site-page-layout" },
+        "edge/scripts/dev-site-review.cjs", "edge/lib/cmsSiteReviewFrame.js", "edge/components/cms/siteReviewFrame.vue"
+      ],
+      "documents": [
+        { "path": "edge/docs/engineering/hub-site-review.md", "says": "Hub access, full renderer workspace, and local moderation testing" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "says": "Archive internal feedback before handing off the preview, once renderer support is verified" }
+      ]
+    },
+    {
       "id": "cache-worker-routing",
       "name": "Automatic cache Worker route lifecycle",
       "code": [
@@ -45,7 +61,7 @@
       "code": [
         "edge/components/cms/splashScreenSettings.vue",
         "edge/lib/cmsSplashScreen.js",
-        "edge/components/cms/siteSettingsForm.vue",
+        { "path": "edge/components/cms/siteSettingsForm.vue", "diffPattern": "[Ss]plash" },
         "edge/composables/siteSettingsTemplate.js",
         { "path": "edge/components/cms/site.vue", "diffPattern": "splashImage|splashBackgroundColor|splash-theme" },
         { "path": "edge/lib/cmsOperations.js", "diffPattern": "splash" }
@@ -271,7 +287,8 @@
         { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Invariants and validation codes", "says": "The templates site rules, domains, site settings by operation" },
         { "path": "edge/skills/edge-site-setup/site-standards.json", "says": "The settings and menus every site is set up with" },
         { "path": "edge/skills/edge-site-setup/SKILL.md", "section": "2. Build without stopping", "says": "Which site.settings fields setup fills (logos, icons, splash screen, contact, social, tracking, sitemaps) and from which answers" },
-        { "path": "edge/skills/edge-site-launch/launch-standards.json", "says": "The launch steps and checks" }
+        { "path": "edge/skills/edge-site-launch/launch-standards.json", "says": "The launch steps and checks" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "Internal-to-client review handoff", "says": "Where the Hub site menu surfaces review and archive" }
       ]
     },
     {

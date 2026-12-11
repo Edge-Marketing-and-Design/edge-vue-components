@@ -200,6 +200,18 @@ is separate from Pages connectivity; this flag does not enable HTML cache fills.
 Provider permissions and live warm-cache/cleanup behavior still need a person-led
 deployment check; local unit tests are not evidence of a successful live launch.
 
+## Internal-to-client review handoff
+
+When the Hub and renderer support Site Review archive, archive active internal
+feedback in the Hub after checking the revised published preview. Verify the
+same review link shows no internal feedback in a fresh browser session before
+sharing it. Archive keeps history; do not use the legacy destructive Clear
+Comments action as a substitute. Keep sample dev feedback out of live reviews.
+An organization admin enables **Put site in review mode** under **Site
+settings → General**. Use **Site Review** in the site header for site-wide archive and feedback grouped
+by page. In the Hub page toolbar, choose **Review** to
+see feedback at its original position on the rendered page.
+
 ## Do not
 
 - Publish, release, change domains, DNS or site settings that change live

@@ -37,6 +37,9 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  siteReviewEnabled: { type: Boolean, default: undefined },
+  siteReviewBusy: Boolean,
+  siteReviewError: { type: String, default: '' },
   enableMediaPicker: {
     type: Boolean,
     default: false,
@@ -95,7 +98,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['pushContactSpamContexts'])
+const emit = defineEmits(['pushContactSpamContexts', 'update:siteReviewEnabled'])
 const edgeFirebase = inject('edgeFirebase')
 const { createContactSpamDefaults, createDefaults: createSiteSettingsDefaults } = useSiteSettingsTemplate()
 
@@ -940,6 +943,22 @@ watch(() => [
       </edge-cms-boolean-card>
       <p v-else-if="props.showUsers" class="text-sm text-muted-foreground">
         No organization users available for this site.
+      </p>
+      <template v-if="props.isAdmin && props.siteReviewEnabled !== undefined">
+        <edge-cms-boolean-card
+          :key="props.siteReviewError || 'site-review-mode'"
+          :model-value="props.siteReviewEnabled"
+          :disabled="props.siteReviewBusy"
+          name="hubSiteReviewMode"
+          label="Put site in review mode"
+          class="w-full"
+          @update:model-value="emit('update:siteReviewEnabled', $event)"
+        >
+          Show Site Review in the site header and Review in the page preview. This applies immediately in the Hub and does not publish the site.
+        </edge-cms-boolean-card>
+      </template>
+      <p v-if="props.isAdmin && props.siteReviewError" role="alert" class="text-sm text-destructive">
+        {{ props.siteReviewError }}
       </p>
     </TabsContent>
     <TabsContent value="domains" class="pt-4 space-y-4">

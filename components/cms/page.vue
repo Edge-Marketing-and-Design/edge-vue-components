@@ -1,14 +1,17 @@
 <script setup>
-import { ArrowDown, ArrowLeft, ArrowUp, Download, ExternalLink, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FileUp, FileWarning, FileX, History, Loader2, Maximize2, Monitor, MoreHorizontal, PanelTop, RotateCcw, Smartphone, Sparkles, Tablet, UploadCloud } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeft, ArrowUp, Download, ExternalLink, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FileUp, FileWarning, FileX, Globe2, History, Loader2, Maximize2, MessageSquare, Monitor, MoreHorizontal, PanelTop, RotateCcw, Smartphone, Sparkles, Tablet, UploadCloud } from 'lucide-vue-next'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { buildPostEntryPreviewBlock } from '../../lib/cmsPostEntryPreview'
 import { preparePostTypePage } from '../../lib/cmsPostTypes'
 import { draftPostPreviewContext } from '../../lib/cmsDraftPostPreview'
 import { buildCmsPublishedPageUrl, buildCmsSitePreviewUrl, findCmsPageRoute } from '../../lib/cmsPublishedSitePreview'
+import { reviewUuid } from '../../lib/cmsSiteReviewFrame'
+import SiteReviewFrame from './siteReviewFrame.vue'
 
 const runtimeConfig = useRuntimeConfig()
 const publishedSiteOrigin = inject('cmsPublishedSiteOrigin', ref(''))
+const siteReviewEnabled = inject('cmsSiteReviewEnabled', ref(false))
 const props = defineProps({
   site: {
     type: String,
@@ -29,6 +32,14 @@ const emit = defineEmits(['head'])
 const edgeFirebase = inject('edgeFirebase')
 const { saveJsonFile } = useJsonFileSave()
 const route = useRoute()
+const reviewNote = computed(() => reviewUuid(route.query.reviewNote) ? route.query.reviewNote : undefined)
+const previewMode = ref('draft')
+const previewModes = [
+  { id: 'draft', label: 'Draft', icon: FilePen, help: 'Preview your working draft' },
+  { id: 'published', label: 'Published', icon: Globe2, help: 'Preview what is currently live' },
+  { id: 'review', label: 'Review', icon: MessageSquare, help: 'Open the published page with comments and Live Review' },
+]
+const availablePreviewModes = computed(() => siteReviewEnabled.value ? previewModes : previewModes.filter(mode => mode.id !== 'review'))
 const router = useRouter()
 const { buildPageStructuredData } = useStructuredDataTemplates()
 const cmsMultiOrg = useState('cmsMultiOrg', () => true)
@@ -1803,6 +1814,33 @@ const publishedSiteSettingsDoc = computed(() => {
 
 const isExternalMenuLink = entry => entry?.item && typeof entry.item === 'object' && entry.item.type === 'external'
 
+const publishedReviewPath = computed(() => {
+  if (!publishedPage.value || props.isTemplateSite)
+    return null
+  const path = findCmsPageRoute(publishedSiteSettingsDoc.value?.menus, props.page)
+  return path === null ? null : `/${path.replace(/^\/+/, '')}`
+})
+watch(() => [props.site, props.page, state.editMode], () => {
+  previewMode.value = (reviewNote.value && !state.editMode && !props.isTemplateSite) ? 'review' : 'draft'
+}, { immediate: true })
+watch(reviewNote, (id) => {
+  if (id && !state.editMode && !props.isTemplateSite)
+    previewMode.value = 'review'
+})
+const visiblePreviewMode = computed(() => {
+  return (previewMode.value === 'review' && !siteReviewEnabled.value) ? 'draft' : previewMode.value
+})
+
+const selectPreviewMode = (mode) => {
+  if (mode !== 'draft' && !publishedReviewPath.value)
+    return
+  previewMode.value = mode
+  if (mode === 'review' || !reviewNote.value)
+    return
+  const { reviewNote: _reviewNote, ...query } = route.query
+  return router.replace({ path: route.path, query, hash: route.hash })
+}
+
 const currentPageLiveUrl = computed(() => {
   if (!publishedPage.value || props.isTemplateSite)
     return ''
@@ -3498,7 +3536,9 @@ const hasUnsavedChanges = (changes) => {
     :schema="schemas.pages"
     :save-handler="savePageWithPostType"
     :new-doc-schema="state.newDocs.pages"
-    class="w-full mx-auto flex-1 bg-transparent flex flex-col border-none shadow-none pt-0 px-0" :class="[!state.editMode ? 'cms-page-preview-mode' : '']"
+    class="w-full mx-auto flex-1 bg-transparent flex flex-col border-none shadow-none pt-0 px-0"
+    :class="{ 'cms-page-preview-mode': !state.editMode, 'cms-page-editor-shell min-h-0 overflow-hidden': !props.isTemplateSite }"
+    :card-content-class="props.isTemplateSite ? '' : 'min-h-0 overflow-hidden px-0 pb-0'"
     :show-footer="false"
     :save-redirect-override="pageEditorBasePath"
     :no-close-after-save="true"
@@ -3508,7 +3548,7 @@ const hasUnsavedChanges = (changes) => {
     @saved="handlePageSaved"
   >
     <template #header="slotProps">
-      <div class="rounded-none relative flex flex-col gap-2 p-2 top-0 z-[10010] rounded border border-stone-300 bg-stone-100 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100">
+      <div class="rounded-none relative flex shrink-0 flex-col gap-2 p-2 top-0 z-[10010] rounded border border-stone-300 bg-stone-100 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex min-w-0 flex-1 items-center gap-2 pr-2">
             <edge-shad-button
@@ -3521,6 +3561,32 @@ const hasUnsavedChanges = (changes) => {
               Back
             </edge-shad-button>
             <span class="min-w-0 truncate pr-1 text-sm font-bold whitespace-nowrap sm:text-base">{{ slotProps.workingDoc?.name || pageName || 'Untitled Page' }}</span>
+          </div>
+          <div
+            v-if="!state.editMode && !props.isTemplateSite"
+            class="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-stone-300 bg-stone-200/70 p-0.5 dark:border-stone-700 dark:bg-stone-800"
+            role="group"
+            aria-label="Page preview"
+          >
+            <span
+              v-for="mode in availablePreviewModes"
+              :key="mode.id"
+              :title="mode.id !== 'draft' && !publishedReviewPath ? 'This view needs a published page with a public route' : mode.help"
+            >
+              <edge-shad-button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 gap-1.5 px-2.5 text-xs"
+                :class="visiblePreviewMode === mode.id ? 'bg-white text-stone-950 shadow-sm hover:bg-white dark:bg-stone-600 dark:text-white dark:hover:bg-stone-600' : 'text-stone-600 hover:bg-stone-300/50 dark:text-stone-300 dark:hover:bg-stone-700'"
+                :aria-pressed="visiblePreviewMode === mode.id"
+                :disabled="mode.id !== 'draft' && !publishedReviewPath"
+                @click="selectPreviewMode(mode.id)"
+              >
+                <component :is="mode.icon" class="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
+                {{ mode.label }}
+              </edge-shad-button>
+            </span>
           </div>
           <div class="flex shrink-0 flex-wrap items-center justify-end gap-1">
             <edge-shad-button variant="text" class="h-[26px] shrink-0 text-xs text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white" @click="state.editMode = !state.editMode">
@@ -3659,7 +3725,7 @@ const hasUnsavedChanges = (changes) => {
                 <component :is="option.icon" class="w-3.5 h-3.5" />
               </edge-shad-button>
             </div>
-            <div v-if="!state.editMode && isRestrictedContentEnabled" class="flex shrink-0 items-center gap-2 px-1">
+            <div v-if="!state.editMode && visiblePreviewMode === 'draft' && isRestrictedContentEnabled" class="flex shrink-0 items-center gap-2 px-1">
               <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-md border border-slate-300 bg-white/90 px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800">
                 <Checkbox
                   :model-value="!state.previewAuthLoggedIn"
@@ -3669,7 +3735,7 @@ const hasUnsavedChanges = (changes) => {
                 Preview logged out
               </label>
             </div>
-            <div v-if="hasPostView(slotProps.workingDoc)" class="flex shrink-0 items-center gap-1 px-1">
+            <div v-if="visiblePreviewMode === 'draft' && hasPostView(slotProps.workingDoc)" class="flex shrink-0 items-center gap-1 px-1">
               <edge-shad-button
                 type="button"
                 variant="ghost"
@@ -3689,7 +3755,7 @@ const hasUnsavedChanges = (changes) => {
                 Detail
               </edge-shad-button>
             </div>
-            <div v-if="hasPostView(slotProps.workingDoc) && state.previewPageView === 'post'" class="flex shrink-0 items-center gap-1 px-1">
+            <div v-if="visiblePreviewMode === 'draft' && hasPostView(slotProps.workingDoc) && state.previewPageView === 'post'" class="flex shrink-0 items-center gap-1 px-1">
               <edge-shad-button
                 type="button"
                 variant="outline"
@@ -3829,7 +3895,7 @@ const hasUnsavedChanges = (changes) => {
       </div>
     </template>
     <template #main="slotProps">
-      <div :class="props.isTemplateSite ? 'mt-2 flex min-h-0 gap-4' : ''">
+      <div class="mt-2 flex min-h-0" :class="props.isTemplateSite ? 'gap-4' : 'flex-1'">
         <div
           v-if="props.isTemplateSite"
           class="w-full max-w-md shrink-0 overflow-y-auto rounded-lg border border-slate-300 bg-slate-100 p-4 dark:border-slate-700 dark:bg-slate-900"
@@ -3892,7 +3958,7 @@ const hasUnsavedChanges = (changes) => {
             />
           </div>
         </div>
-        <div :class="props.isTemplateSite ? 'min-w-0 flex-1' : ''">
+        <div class="min-h-0 min-w-0 flex-1">
           <Sheet v-model:open="state.pageSettingsOpen">
             <SheetContent side="left" class="w-full md:w-1/2 max-w-none sm:max-w-none max-w-2xl">
               <SheetHeader>
@@ -4057,16 +4123,31 @@ const hasUnsavedChanges = (changes) => {
               </SheetFooter>
             </SheetContent>
           </Sheet>
-          <Tabs class="w-full" :model-value="hasPostView(slotProps.workingDoc) ? state.previewPageView : 'list'">
-            <TabsContent value="list" class="mt-0">
+          <div v-if="!state.editMode && visiblePreviewMode !== 'draft'" class="mx-auto w-full overflow-hidden rounded-lg border bg-background" :style="buildScaledPreviewSurfaceStyle('100%')">
+            <SiteReviewFrame
+              v-if="publishedReviewPath"
+              :key="`${edgeGlobal.edgeState.currentOrganization}:${props.site}:${props.page}:${publishedReviewPath}:${reviewNote || ''}`"
+              :org-id="edgeGlobal.edgeState.currentOrganization"
+              :site-id="props.site"
+              :page-id="props.page"
+              :path="publishedReviewPath"
+              :reviewing="visiblePreviewMode === 'review'"
+              :selected-note-id="reviewNote"
+            />
+            <p v-else class="p-6 text-sm text-muted-foreground">
+              No published route is available for this page.
+            </p>
+          </div>
+          <Tabs v-else class="h-full min-h-0 w-full" :model-value="hasPostView(slotProps.workingDoc) ? state.previewPageView : 'list'">
+            <TabsContent value="list" class="mt-0 h-full min-h-0">
               <div
                 :key="`${pagePreviewRenderKey}:list`"
                 ref="listPreviewSurfaceRef"
                 data-cms-preview-surface="page"
                 :data-cms-preview-mode="state.editMode ? 'edit' : 'preview'"
-                class="w-full h-[calc(100vh-220px)]  mt-2 overflow-y-auto mx-auto bg-card border border-border shadow-sm md:shadow-md p-0 space-y-6"
+                class="w-full overflow-y-auto overscroll-contain mx-auto bg-card border border-border shadow-sm md:shadow-md p-0 space-y-6"
                 :class="[{ 'transition-all duration-300': !state.editMode }, state.editMode ? 'rounded-lg' : 'rounded-none', !state.editMode ? previewAuthClass : '']"
-                :style="buildScaledPreviewSurfaceStyle('calc(100vh - 220px)')"
+                :style="buildScaledPreviewSurfaceStyle(props.isTemplateSite ? 'calc(100vh - 220px)' : '100%')"
               >
                 <edge-button-divider v-if="state.editMode" class="my-2">
                   <Popover v-model:open="state.addRowPopoverOpen.listTop">
@@ -4326,15 +4407,15 @@ const hasUnsavedChanges = (changes) => {
                 </edge-button-divider>
               </div>
             </TabsContent>
-            <TabsContent v-if="hasPostView(slotProps.workingDoc)" value="post" class="mt-0">
+            <TabsContent v-if="hasPostView(slotProps.workingDoc)" value="post" class="mt-0 h-full min-h-0">
               <div
                 :key="`${pagePreviewRenderKey}:post`"
                 ref="postPreviewSurfaceRef"
                 data-cms-preview-surface="page"
                 :data-cms-preview-mode="state.editMode ? 'edit' : 'preview'"
-                class="w-full  h-[calc(100vh-180px)]  mt-2 overflow-y-auto mx-auto bg-card border border-border shadow-sm md:shadow-md p-0 space-y-6"
+                class="w-full overflow-y-auto overscroll-contain mx-auto bg-card border border-border shadow-sm md:shadow-md p-0 space-y-6"
                 :class="[{ 'transition-all duration-300': !state.editMode }, state.editMode ? 'rounded-lg' : 'rounded-none', !state.editMode ? previewAuthClass : '']"
-                :style="buildScaledPreviewSurfaceStyle('calc(100vh - 180px)')"
+                :style="buildScaledPreviewSurfaceStyle(props.isTemplateSite ? 'calc(100vh - 180px)' : '100%')"
               >
                 <edge-button-divider v-if="state.editMode" class="my-2">
                   <Popover v-model:open="state.addRowPopoverOpen.postTop">
@@ -5499,6 +5580,10 @@ const hasUnsavedChanges = (changes) => {
 
 .block-drag-handle:active {
   cursor: grabbing;
+}
+
+.cms-page-editor-shell > :deep(form) {
+  min-height: 0;
 }
 
 .cms-page-preview-mode :deep(.border-emerald-200.bg-emerald-50) {

@@ -1,7 +1,7 @@
 <script setup lang="js">
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
-import { BarChart3, Check, CircleAlert, ClipboardCheck, Copy, Download, ExternalLink, File, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FilePenLine, FileStack, FileUp, FileX, FolderCog, FolderDown, FolderUp, FolderX, ImagePlus, Inbox, Loader2, Mail, MailOpen, MoreHorizontal, Plus, SlidersHorizontal, Trash2, Upload, Users, X } from 'lucide-vue-next'
+import { BarChart3, Check, CircleAlert, ClipboardCheck, Copy, Download, ExternalLink, File, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FilePenLine, FileStack, FileUp, FileX, FolderCog, FolderDown, FolderUp, FolderX, ImagePlus, Inbox, Loader2, Mail, MailOpen, MessageSquare, MoreHorizontal, Plus, SlidersHorizontal, Trash2, Upload, Users, X } from 'lucide-vue-next'
 import { buildPagePayloadFromTemplateDoc, buildThemeSettingsPayload, deriveThemeMenus, ensureMenuBuckets, ensureUniqueSlug, normalizeAnalyticsEvents, normalizeSiteDomainSettings, titleFromSlug } from '../../lib/cmsOperations'
 import { getCmsDomainConnectionStatus } from '../../lib/cmsDomainConnectionStatus'
 import { FileText } from 'lucide-vue-next'
@@ -11,6 +11,7 @@ import { draftPostPreviewContext } from '../../lib/cmsDraftPostPreview'
 import { prepareSitemapSettings, reconcilePostSitemaps } from '../../lib/cmsSitemapSettings'
 import { useStructuredDataTemplates } from '@/edge/composables/structuredDataTemplates'
 import { buildCmsSitePreviewUrl, buildPublishedSitePreviewUrl, getCmsPublishedSiteOrigin } from '../../lib/cmsPublishedSitePreview'
+import SiteReview from './siteReview.vue'
 
 const props = defineProps({
   site: {
@@ -30,6 +31,11 @@ const props = defineProps({
 })
 const edgeFirebase = inject('edgeFirebase')
 const organizationId = computed(() => String(edgeGlobal.edgeState.currentOrganization || '').trim())
+const siteReviewPanel = ref(null)
+const siteReviewEnabled = ref()
+const siteReviewBusy = ref(false)
+const siteReviewError = ref('')
+provide('cmsSiteReviewEnabled', readonly(siteReviewEnabled))
 const {
   effectiveUserId,
 } = useDelegatedUserContext(edgeFirebase)
@@ -75,7 +81,14 @@ const isJsonInvalid = (value) => {
 
 const isTemplateSite = computed(() => props.site === 'templates')
 const runtimeConfig = useRuntimeConfig()
-const publishedSitePreviewUrl = computed(() => buildPublishedSitePreviewUrl(runtimeConfig.public.cmsFrontendUrl, props.site, edgeGlobal.edgeState.currentOrganization))
+const publishedSitePreviewUrl = computed(() => {
+  const preview = buildPublishedSitePreviewUrl(runtimeConfig.public.cmsFrontendUrl, props.site, edgeGlobal.edgeState.currentOrganization)
+  if (!preview || !siteReviewEnabled.value)
+    return preview
+  const url = new URL(preview)
+  url.searchParams.set('comments', 'true')
+  return url.href
+})
 const draftSitePreviewUrl = computed(() => buildCmsSitePreviewUrl(runtimeConfig.public.cmsFrontendUrl, props.site, edgeGlobal.edgeState.currentOrganization, { draft: true }))
 const copyingPublishedSitePreview = ref(false)
 const publishedSitePreviewCopied = ref(false)
@@ -413,6 +426,74 @@ const siteData = computed(() => {
 const isPersistedSiteRoute = computed(() => Boolean(props.site) && props.site !== 'new' && !isTemplateSite.value)
 const persistedSiteExists = computed(() => Object.prototype.hasOwnProperty.call(sitesCollection.value || {}, props.site))
 const canRenderSiteRoute = computed(() => !isPersistedSiteRoute.value || persistedSiteExists.value)
+let reviewRequest = 0
+const reviewSettingRequest = async (action, enabled) => {
+  const uid = edgeFirebase.user?.uid
+  const data = { orgId: organizationId.value, siteId: props.site, uid, action, ...(action === 'set-enabled' ? { enabled } : {}) }
+  if (import.meta.dev && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    const token = await edgeFirebase.auth.currentUser.getIdToken()
+    const response = await fetch('http://127.0.0.1:3301/site-review', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!response.ok)
+      throw new Error('Site Review settings unavailable.')
+    return response.json()
+  }
+  const response = await edgeFirebase.runFunction('cmsSiteReview-access', data)
+  return response?.data ?? response
+}
+
+const readSiteReviewSetting = async () => {
+  const revision = ++reviewRequest
+  if (!isPersistedSiteRoute.value || !persistedSiteExists.value || !edgeFirebase.user?.uid || !organizationId.value)
+    return
+  try {
+    const result = await reviewSettingRequest('status')
+    if (revision === reviewRequest) {
+      siteReviewEnabled.value = result.enabled === true
+      siteReviewError.value = ''
+    }
+  }
+  catch {
+    if (revision === reviewRequest)
+      siteReviewError.value = 'Could not load review mode. Reopen Settings to try again.'
+  }
+}
+
+const setSiteReviewEnabled = async (value) => {
+  if (!isOrgAdmin.value || siteReviewBusy.value || value === siteReviewEnabled.value)
+    return
+  const revision = ++reviewRequest
+  siteReviewBusy.value = true
+  siteReviewError.value = ''
+  try {
+    const result = await reviewSettingRequest('set-enabled', value)
+    if (revision === reviewRequest)
+      siteReviewEnabled.value = result.enabled === true
+  }
+  catch {
+    if (revision === reviewRequest)
+      siteReviewError.value = 'Could not change review mode. Try again.'
+  }
+  finally {
+    if (revision === reviewRequest)
+      siteReviewBusy.value = false
+  }
+}
+
+watch([organizationId, () => props.site, persistedSiteExists, () => edgeFirebase.user?.uid], () => {
+  siteReviewEnabled.value = undefined
+  siteReviewBusy.value = false
+  siteReviewError.value = ''
+  return readSiteReviewSetting()
+}, { immediate: true })
+watch(() => state.siteSettings, (open) => {
+  if (open && isOrgAdmin.value && !siteReviewBusy.value)
+    return readSiteReviewSetting()
+})
 const redirectMissingSite = () => {
   if (!state.mounted || !isPersistedSiteRoute.value || sitesCollection.value === undefined || persistedSiteExists.value)
     return
@@ -4045,6 +4126,7 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
 <template>
   <div
     v-if="edgeGlobal.edgeState.organizationDocPath && canRenderSiteRoute"
+    :class="props.page && !isTemplateSite ? 'flex min-h-0 flex-1 flex-col' : ''"
   >
     <edge-editor
       v-if="!props.page && props.site === 'new' && canCreateSite"
@@ -4458,9 +4540,9 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
         </div>
       </template>
     </edge-dashboard>
-    <div v-else class="flex flex-col h-[calc(100vh-78px)] overflow-visible">
+    <div v-else class="flex flex-col" :class="(props.page && !isTemplateSite) ? 'min-h-0 flex-1 overflow-hidden' : 'h-[calc(100vh-78px)] overflow-visible'">
       <div
-        class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-2 border border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         :class="isTemplateSite ? 'min-h-[68px]' : ''"
       >
         <div class="flex min-w-0 flex-1 basis-48 items-center gap-3">
@@ -4573,6 +4655,16 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                 </div>
               </Transition>
             </div>
+            <edge-shad-button
+              v-if="siteReviewEnabled"
+              type="button"
+              variant="outline"
+              class="h-9 gap-2 border-indigo-200 bg-indigo-50 px-3 text-sm text-indigo-900 hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100 dark:hover:bg-indigo-900"
+              @click="siteReviewPanel?.openReview()"
+            >
+              <MessageSquare class="h-4 w-4" aria-hidden="true" />
+              Site Review
+            </edge-shad-button>
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
                 <edge-shad-button variant="outline" size="icon" class="h-9 w-9" aria-label="Site actions">
@@ -4626,6 +4718,16 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <SiteReview
+              v-if="siteReviewEnabled && !isTemplateSite && organizationId && props.site !== 'new'"
+              :key="`${organizationId}:${props.site}`"
+              ref="siteReviewPanel"
+              :org-id="organizationId"
+              :site-id="props.site"
+              :site-name="siteData.name || 'This site'"
+              :pages="publishedPages"
+              :published="isSiteSettingPublished"
+            />
           </template>
           <edge-shad-button
             v-if="!props.page && !isTemplateSite"
@@ -4954,8 +5056,8 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
               @update:selected-post-id="clearPostSelection"
             />
           </div>
-          <div v-else-if="props.page && !state.updating" :key="props.page" class="w-full h-full">
-            <NuxtPage class="flex flex-col flex-1 px-0 mx-0 pt-0" />
+          <div v-else-if="props.page && !state.updating" :key="props.page" class="flex h-full min-h-0 w-full flex-col">
+            <NuxtPage class="flex min-h-0 flex-1 flex-col px-0 mx-0 pt-0" />
           </div>
           <ResizablePanelGroup v-else-if="showSplitView" direction="horizontal" class="w-full h-full flex-1 min-h-0">
             <ResizablePanel class="bg-slate-100 text-slate-900 min-h-0 overflow-hidden dark:bg-slate-900 dark:text-slate-100" :default-size="20">
@@ -5496,6 +5598,9 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                 :show-users="!cmsMultiOrg"
                 :show-theme-fields="true"
                 :is-admin="isOrgAdmin"
+                :site-review-enabled="siteReviewEnabled"
+                :site-review-busy="siteReviewBusy"
+                :site-review-error="siteReviewError"
                 :enable-media-picker="true"
                 :site-id="props.site"
                 :domain-error="domainError"
@@ -5506,6 +5611,7 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                 :contact-spam-has-persisted-value="siteHasPersistedContactSpam"
                 contact-spam-target-type="site"
                 :contact-spam-target-id="props.site"
+                @update:site-review-enabled="setSiteReviewEnabled"
               />
             </div>
             <SheetFooter class="pt-2 flex justify-between">

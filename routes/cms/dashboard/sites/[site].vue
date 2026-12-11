@@ -36,6 +36,7 @@ onMounted(() => {
 <template>
   <div
     v-if="edgeGlobal.edgeState.organizationDocPath && state.mounted"
+    :class="page ? 'cms-site-page-layout min-h-0' : ''"
   >
     <edge-cms-site
       :site="site"
@@ -43,3 +44,13 @@ onMounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.cms-site-page-layout {
+  overflow: hidden;
+}
+
+:global(.dropdown-uppercase:has(.cms-site-page-layout)) {
+  height: 100dvh;
+}
+</style>
