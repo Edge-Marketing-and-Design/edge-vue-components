@@ -113,6 +113,10 @@ Phase 1 intentionally does not upload or import a block. A later guarded write p
 
 ## CMS Theme Context Tools
 
+Theme context reads omit the retired `typeRoles` field. The block validator
+and audit no longer produce section-role warnings; other theme and template
+checks still apply.
+
 - `cms_find_theme`: find production themes by exact `docId`, exact visible
   `name`, or a bounded case-insensitive id/name search.
 - `cms_get_theme`: read one exact production theme and return the five theme

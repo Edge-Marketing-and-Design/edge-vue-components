@@ -2,7 +2,7 @@
 
 Status: in use through the Hub callables and the agent endpoint; every write is a draft.
 
-Last verified: 2026-11-11, custom post type operations and reads, splash settings and sitemap list replacement checked against the code
+Last verified: 2026-12-10, theme-operation inputs and agent library reads checked after retirement of theme type roles
 
 Server-side, draft-only writes for building sites, used by agents through the
 CMS MCP and available to any signed-in caller with write permission. Source:
@@ -188,6 +188,9 @@ from being finished:
   through `block.create`.
 
 ## Invariants and validation codes
+
+Theme writes do not accept the retired `typeRoles` field. Theme context reads
+do not expose it or use it to validate blocks.
 
 ### Check, then run
 

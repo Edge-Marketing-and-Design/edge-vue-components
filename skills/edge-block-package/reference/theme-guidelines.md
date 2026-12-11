@@ -12,6 +12,8 @@ instead of introducing near-duplicates.
 
 Do not infer a live theme from a screenshot when an exact export is available.
 Do not replace an existing theme merely to support one block.
+The old `typeRoles` field is no longer used. Keep shared heading and intro
+styles in theme tokens or Extra CSS.
 
 ## Standard names (required for new themes)
 

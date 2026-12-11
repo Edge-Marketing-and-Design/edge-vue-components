@@ -2,7 +2,7 @@
 
 Status: in use in every Hub, for every block the CMS places on a page or post.
 
-Last verified: 2026-12-02, enclosing entries-alias conditions and trailing-slash link warnings checked with local validator/render tests; prior block lifecycle contract unchanged
+Last verified: 2026-12-10, template conditions and block validation checked after retirement of theme type roles
 
 This contract covers library blocks, the block instances placed on pages and
 posts, draft revisions, releases, propagation and the shared validation rules.
@@ -665,6 +665,8 @@ CMS operations, `scripts/cms/validate-import.mjs` and the CMS MCP
 (`cms_validate`, `cms_audit_blocks`).
 
 Each finding is `{ code, severity, path, message }`, and codes are stable.
+The legacy `type.section-role` finding was retired with the theme's
+`typeRoles` field. Theme token and template grammar checks still apply.
 
 The editor's advisory panel wraps validation through `cmsBlockEditorChecks.js`.
 It reruns after a successful save and never blocks saving. Override blocks skip

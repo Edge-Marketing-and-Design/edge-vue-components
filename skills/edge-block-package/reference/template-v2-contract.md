@@ -308,6 +308,9 @@ and must disclose any class or font dependency it introduces.
 
 ## Validation boundary
 
+Theme type roles are no longer validated. Use the saved theme tokens and
+styles; do not expect a `type.section-role` warning.
+
 Local generation and validation do not import, publish, deploy, or prove
 production rendering. Advanced blocks must additionally verify Hub preview,
 the public renderer, runtime helpers, and any collection/API contracts.

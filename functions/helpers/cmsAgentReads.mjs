@@ -71,7 +71,7 @@ const refusal = (code, message) => Object.assign(new Error(message), { code })
 
 // limits: the MCP config's max* settings (maxCmsResultLimit,
 // maxCmsBlockScanDocuments, ...); missing ones use the defaults above.
-// validation: { validateBlock, commonTypeRoles, normalizeBlockTagList } from
+// validation: { validateBlock, normalizeBlockTagList } from
 // the shared block validator. loadRenderTemplate resolves the template engine
 // or null (render checks are then skipped).
 export function createCmsReads({ db, limits = {}, sanitizeValue = value => value, validation = {}, blockDefinitionHash = null, loadRenderTemplate = async () => null }) {
@@ -563,7 +563,7 @@ export function createCmsReads({ db, limits = {}, sanitizeValue = value => value
   // renderer resolution; without it, ownership is reported as "unchecked".
   // Returns every block's findings and the summary by rule.
   const auditBlocks = async ({ orgId, includeRender = true, ownershipFor = null } = {}) => {
-    const { validateBlock, commonTypeRoles, normalizeBlockTagList } = validation
+    const { validateBlock, normalizeBlockTagList } = validation
     const scanLimit = boundedNumber(
       limits.maxCmsBlockScanDocuments,
       limits.maxCmsBlockScanDocuments || DEFAULT_SCAN_LIMIT,
@@ -581,7 +581,6 @@ export function createCmsReads({ db, limits = {}, sanitizeValue = value => value
       db.doc(`organizations/${orgId}`).get(),
     ])
     const knownThemeIds = themesSnapshot.docs.slice(0, themeScanLimit).map(doc => doc.id)
-    const themeDocs = Object.fromEntries(themesSnapshot.docs.slice(0, themeScanLimit).map(doc => [doc.id, doc.data()]))
     // The organization's block tag list; empty means unrestricted, so the tag
     // rules report nothing.
     const blockTagList = normalizeBlockTagList(orgSnapshot.exists ? orgSnapshot.data()?.cmsBlockTags : null)
@@ -594,9 +593,7 @@ export function createCmsReads({ db, limits = {}, sanitizeValue = value => value
       const override = ownershipFor ? await ownershipFor(block) : null
       let result
       try {
-        // Type roles from the block's allowed themes (none: not checked).
-        const typeRoles = commonTypeRoles((Array.isArray(block?.themes) ? block.themes : []).map(id => themeDocs[id]).filter(Boolean))
-        result = await validateBlock(block, { knownThemeIds, blockTagList, renderTemplate, ownership: override, typeRoles })
+        result = await validateBlock(block, { knownThemeIds, blockTagList, renderTemplate, ownership: override })
       }
       catch (error) {
         result = {

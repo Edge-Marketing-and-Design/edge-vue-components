@@ -82,7 +82,7 @@ export const NEW_BLOCK_DEFAULTS = Object.freeze({
 })
 
 // Theme fields an operation may write.
-export const THEME_FIELDS = Object.freeze(['name', 'theme', 'headJSON', 'extraCSS', 'typeRoles', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'])
+export const THEME_FIELDS = Object.freeze(['name', 'theme', 'headJSON', 'extraCSS', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'])
 
 const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
 
@@ -569,21 +569,6 @@ export const themeFieldProblems = (fields) => {
   }
   if (fields?.extraCSS !== undefined && typeof fields.extraCSS !== 'string')
     problems.push('extraCSS must be a string.')
-  // typeRoles names the classes a theme's Extra CSS defines for section type
-  // (cmsBlockValidation.js sectionTypeRoleFindings): one class name each.
-  if (fields?.typeRoles !== undefined) {
-    if (!isPlainObject(fields.typeRoles)) {
-      problems.push('typeRoles must be an object of class names.')
-    }
-    else {
-      for (const [key, value] of Object.entries(fields.typeRoles)) {
-        if (!['sectionTitle', 'sectionIntro'].includes(key))
-          problems.push(`typeRoles.${key} is not a type role (sectionTitle, sectionIntro).`)
-        else if (typeof value !== 'string' || (value.trim() && !/^-?[_a-zA-Z][\w-]*$/.test(value.trim())))
-          problems.push(`typeRoles.${key} must be one class name, or empty.`)
-      }
-    }
-  }
   for (const key of Object.keys(fields || {})) {
     if (!THEME_FIELDS.includes(key))
       problems.push(`"${key}" is not a theme field an operation can set.`)
@@ -2179,7 +2164,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
     effect: '`themes/{id}` with the shared new-theme Theme and Head JSON defaults when omitted, `extraCSS: \'\'`, `version: 1`, `defaultPages: []`, empty root menus',
     input: {
       themeId: { type: 'docId', note: 'Optional id; generated when omitted.' },
-      fields: { type: 'object', required: true, fields: ['name', 'theme', 'headJSON', 'extraCSS', 'typeRoles', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'], note: '`name` is required; `theme` and `headJSON` are JSON object strings; new themes must use the standard token names.' },
+      fields: { type: 'object', required: true, fields: ['name', 'theme', 'headJSON', 'extraCSS', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'], note: '`name` is required; `theme` and `headJSON` are JSON object strings; new themes must use the standard token names.' },
     },
     result: '{ themeId }',
     problems: ['theme.exists', 'theme.fields', 'theme.name-required', 'theme.json-required', 'theme.token-names'],
@@ -2191,7 +2176,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
     effect: 'The listed fields. Refused when the theme is live (Invariants)',
     input: {
       themeId: docIdField('Theme id (cms_find_theme).'),
-      fields: { type: 'object', required: true, fields: ['name', 'theme', 'headJSON', 'extraCSS', 'typeRoles', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'], note: 'Only the listed fields change.' },
+      fields: { type: 'object', required: true, fields: ['name', 'theme', 'headJSON', 'extraCSS', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'], note: 'Only the listed fields change.' },
     },
     result: '{ themeId }',
     problems: ['theme.not-found', 'theme.fields', 'theme.no-fields', 'theme.token-names', 'theme.live'],
@@ -2203,7 +2188,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
     effect: '`themeProposals/{id}`: `{ themeId, fields, note, status: \'open\', createdBy, createdAt }`; the theme is unchanged. A person reviews it in the Hub\'s theme editor (Theme Proposals): applying saves `fields` over the theme and sets `status: \'applied\'`, `appliedBy`, `appliedAt`; rejecting sets `status: \'rejected\'`, `rejectedBy`, `rejectedAt`',
     input: {
       themeId: docIdField('Theme id (cms_find_theme).'),
-      fields: { type: 'object', required: true, fields: ['name', 'theme', 'headJSON', 'extraCSS', 'typeRoles', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'], note: 'The proposed values.' },
+      fields: { type: 'object', required: true, fields: ['name', 'theme', 'headJSON', 'extraCSS', 'defaultPages', 'defaultMenus', 'defaultSiteSettings'], note: 'The proposed values.' },
       note: { type: 'string', note: 'What the change is for, shown to the reviewer. Up to 2000 characters.' },
     },
     result: '{ themeId, proposalId }',
@@ -2474,7 +2459,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
 // reports is listed here (tests enforce both directions).
 export const CMS_OPERATION_PROBLEMS = Object.freeze({
   'theme.exists': 'A theme with that id exists. Leave themeId out, or change it with theme.update or theme.propose.',
-  'theme.fields': 'A theme field has the wrong form: theme and headJSON must be JSON object strings, extraCSS a string, typeRoles an object of class names.',
+  'theme.fields': 'A theme field has the wrong form: theme and headJSON must be JSON object strings, extraCSS a string.',
   'theme.name-required': 'New themes need fields.name.',
   'theme.json-required': 'New themes need their Theme JSON (fields.theme).',
   'theme.not-found': 'No theme with that id in this organization (cms_find_theme).',
@@ -2800,7 +2785,6 @@ export const CMS_DOCUMENT_FIELDS = Object.freeze({
       { names: ['theme'], type: 'JSON object string', meaning: 'Theme JSON: Tailwind `extend` groups (`colors`, `fontFamily`, `borderRadius` and others), `apply`, `slots` and `variants` (`light`, `dark`). The public renderer and the Hub parse it.' },
       { names: ['headJSON'], type: 'JSON object string', meaning: 'Head markup as a Nuxt-style head object (`link`, `script`, `meta`, `style`). Font stylesheets go in `link`.' },
       { names: ['extraCSS'], type: 'string', meaning: 'CSS appended after the generated utilities: `@font-face` rules, decorative classes, patterns. `\'\'` when empty.' },
-      { names: ['typeRoles'], type: 'object', meaning: '`{ sectionTitle?, sectionIntro? }`: the one class name the theme\'s Extra CSS defines for each section type role, or empty. The block checks read it (`sectionTypeRoleFindings`).', writtenBy: 'the theme operations and the theme editor, when set' },
       { names: ['defaultPages'], type: 'array', meaning: 'Legacy list of template pages `{ pageId, name, menuTitle?, disableRename?, disableDelete? }`; used to seed a site only when `defaultMenus` is empty. `[]` on new themes.' },
       { names: ['defaultMenus'], type: 'object', meaning: 'The menus a new site starts with: `{ \'Site Root\': [entry], \'Not In Menu\': [entry] }`, shaped as a site\'s menus with template page ids. Each page entry becomes a page copied from the templates site.' },
       { names: ['defaultSiteSettings'], type: 'object', meaning: 'Site settings a new site takes for every setting still at its default (`buildThemeSettingsPayload`): the keys of `siteSettingsDefaults`.', writtenBy: 'the theme operations and the theme editor, when set' },

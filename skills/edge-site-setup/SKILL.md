@@ -57,6 +57,8 @@ a checkout). Don't ask again later: anything missing becomes a report item.
 
 ## 2. Build without stopping
 
+Do not pass the retired `typeRoles` field to theme creation or update operations.
+
 In this order, checking and running each operation:
 
 1. **Theme**: an existing theme, or `theme.create` (for a design handoff,

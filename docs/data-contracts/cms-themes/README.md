@@ -136,8 +136,10 @@ Portable blocks use the baseline names, plus `white`, `black`, `transparent`,
 
 `theme` and `headJSON` must be JSON object strings (the mirror parses
 them); `extraCSS` a string. The operations accept no other theme fields
-than `name`, `theme`, `headJSON`, `extraCSS`, `typeRoles`, `defaultPages`,
-`defaultMenus` and `defaultSiteSettings` (`THEME_FIELDS`).
+than `name`, `theme`, `headJSON`, `extraCSS`, `defaultPages`,
+`defaultMenus` and `defaultSiteSettings` (`THEME_FIELDS`). `typeRoles` was
+retired in 2026-12; readers ignore it on older themes, and the theme editor
+drops it on the next save.
 
 Default Site Settings includes the same Splash Screen tab as site settings.
 Its `splashImage` and `splashBackgroundColor` values seed newly created sites;
