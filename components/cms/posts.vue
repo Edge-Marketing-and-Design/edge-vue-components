@@ -2535,11 +2535,6 @@ watch(
   { immediate: true },
 )
 
-watch(filteredPostTemplateCardItems, (templates) => {
-  if (!templates.some(template => template.docId === state.selectedPostTemplateId))
-    state.selectedPostTemplateId = blankPostTemplateTile.docId
-})
-
 const openRenameDialog = (post) => {
   const slug = getPostSlug(post)
   const fallback = slug || ensureUniqueSlug(post?.title || post?.name || 'post', post?.id)

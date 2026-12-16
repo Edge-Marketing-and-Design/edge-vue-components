@@ -146,5 +146,5 @@ test('Legacy post layouts retain responsive columns and explicit spans', () => {
   assert.match(postsSource, /const hasPostPreviewSpans = row => \(row\?\.columns \|\| \[\]\)\.some\(hasExplicitPostPreviewSpan\)/)
   assert.match(postsSource, /return 'grid grid-cols-1 sm:grid-cols-6 gap-4'/)
   assert.match(postsSource, /4: 'col-span-1 sm:col-span-4'/)
-  assert.doesNotMatch(postsSource, /newPostDialogOpen|openNewPost/)
+  assert.doesNotMatch(postsSource, /newPostDialogOpen|openNewPost|filteredPostTemplateCardItems|blankPostTemplateTile|selectedPostTemplateId/)
 })
