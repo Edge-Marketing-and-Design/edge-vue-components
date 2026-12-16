@@ -1,8 +1,8 @@
 <script setup lang="js">
-import { computed, inject, onBeforeMount, reactive, ref, watch } from 'vue'
+import { computed, inject, onBeforeMount, reactive, watch } from 'vue'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
-import { ArrowDown, ArrowLeft, ArrowUp, Clock3, Copy, Eye, File, FileCheck, FilePen, FileWarning, FileX, GripVertical, History, Image, ImagePlus, Loader2, MoreHorizontal, PanelTop, Plus, RotateCcw, Save, Trash2, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeft, ArrowUp, Clock3, Copy, Eye, File, FileCheck, FilePen, FileWarning, FileX, GripVertical, History, Image, Loader2, MoreHorizontal, PanelTop, RotateCcw, Save, Settings2, Trash2, X } from 'lucide-vue-next'
 import {
   filterCmsPostContentToStructure,
   insertCmsPostBlockReference,
@@ -11,6 +11,7 @@ import {
 } from '../../lib/cmsPostStructure'
 import { POST_BLURB_MAX } from '../../lib/cmsOperations'
 import { buildCmsPostLiveUrl, findFirstCmsPostRouteSegments } from '../../lib/cmsPostRoutes'
+import { eventRegistrationDefaults, eventRegistrationProblem } from '../../lib/cmsEventRegistration.mjs'
 
 const props = defineProps({
   site: {
@@ -78,31 +79,6 @@ const areEqualNormalized = (a, b) => stableSerialize(a) === stableSerialize(b)
 const normalizePostType = (value) => {
   const type = String(value || '').trim().toLowerCase()
   return type === 'event' || type.startsWith('custom-') ? type : 'post'
-}
-
-const normalizeTemplatePageTypes = (value) => {
-  const rawTypes = Array.isArray(value) ? value : [value]
-  const normalized = rawTypes
-    .map((typeValue) => {
-      if (typeValue && typeof typeValue === 'object') {
-        const objectValue = typeValue.name ?? typeValue.value ?? typeValue.title ?? typeValue.label ?? ''
-        return String(objectValue || '')
-      }
-      return String(typeValue || '')
-    })
-    .map(typeValue => typeValue.trim().toLowerCase())
-    .flatMap((typeValue) => {
-      if (typeValue === 'page')
-        return ['Page']
-      if (typeValue === 'post')
-        return ['Post']
-      if (typeValue === 'both')
-        return ['Page', 'Post']
-      return []
-    })
-
-  const uniqueNormalized = [...new Set(normalized)]
-  return uniqueNormalized.length ? uniqueNormalized : ['Page']
 }
 
 const POST_TYPE_OPTIONS = [
@@ -241,6 +217,7 @@ const postDocComparable = (post) => {
     structure: Array.isArray(post?.structure) ? post.structure : [],
     type: normalizePostType(post?.type),
     event: eventComparable(post?.event),
+    eventRegistration: normalizePostType(post?.type) === 'event' ? eventRegistrationDefaults(post?.eventRegistration, post?.event?.registrationUrl) : null,
     publishAt: typeof post?.publishAt === 'string' ? post.publishAt : '',
     publishAtTimezone: typeof post?.publishAtTimezone === 'string' ? post.publishAtTimezone : '',
   }
@@ -355,9 +332,7 @@ const schemas = {
       required_error: 'Title is required',
     }).min(1, { message: 'Title is required' }),
     tags: z.array(z.string()).optional(),
-    blurb: z.string({
-      required_error: 'Content blurb is required',
-    }).min(1, { message: 'Content blurb is required' }).max(POST_BLURB_MAX, { message: `Content blurb must be at most ${POST_BLURB_MAX} characters` }),
+    blurb: z.string().max(POST_BLURB_MAX, { message: `Preview text must be at most ${POST_BLURB_MAX} characters` }).optional(),
     content: z.union([z.array(z.any()), z.string()]).optional(),
     structure: z.array(z.any()).optional(),
     featuredImages: z.array(z.string()).optional(),
@@ -365,6 +340,7 @@ const schemas = {
     publishAt: z.string().optional(),
     publishAtTimezone: z.string().optional(),
     type: z.enum(['post', 'event']).optional(),
+    eventRegistration: z.object({ mode: z.string(), url: z.string(), fields: z.array(z.any()), connectionId: z.string(), priceId: z.string() }).nullable().optional(),
     event: z.object({
       startAt: z.string().optional(),
       endAt: z.string().optional(),
@@ -469,6 +445,9 @@ const getPublishBlockedReason = (postId, draftPostOverride = null, options = {})
     return ''
   if (normalizePostType(draftPost.type) !== 'event')
     return ''
+  const registrationProblem = eventRegistrationProblem(draftPost)
+  if (registrationProblem)
+    return registrationProblem
   const eventData = normalizeEventData(draftPost.event)
   const requestedMs = Number(options?.publishAtMs)
   const effectivePublishMs = Number.isFinite(requestedMs) ? requestedMs : Date.now()
@@ -547,12 +526,10 @@ const state = reactive({
   sheetOpen: false,
   publishDialogOpen: false,
   eventDialogOpen: false,
+  postDetailsOpen: false,
   activePostId: '',
   editorKey: 0,
   editorHasUnsavedChanges: false,
-  newPostDialogOpen: false,
-  postTemplateFilter: 'quick-picks',
-  selectedPostTemplateId: '__blank__',
   deleteDialog: false,
   postToDelete: null,
   editorDoc: null,
@@ -564,7 +541,6 @@ const state = reactive({
   renameValue: '',
   renameSubmitting: false,
   renameInternalUpdate: false,
-  imageOpen: false,
   listSearch: '',
   listTypeFilter: 'all',
   reindexPublishedPostsLoading: false,
@@ -648,6 +624,9 @@ const state = reactive({
       event: {
         value: normalizeEventData(),
       },
+      eventRegistration: {
+        value: null,
+      },
     },
   },
 })
@@ -664,7 +643,6 @@ const ensurePostsSnapshots = async () => {
     `${organizationDocPath.value}/published-site-settings`,
     `${organizationDocPath.value}/themes`,
     `${organizationDocPath.value}/blocks`,
-    `${organizationDocPath.value}/sites/templates/pages`,
   ].filter(Boolean)
 
   for (const path of [...new Set(snapshotPaths)]) {
@@ -695,11 +673,6 @@ const restrictedRules = computed(() => {
 })
 const sitePages = computed(() => edgeFirebase.data?.[sitePagesCollectionKey.value] || {})
 const publishedSiteSettingsDoc = computed(() => edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/published-site-settings`]?.[props.site] || null)
-const postTemplateCollectionKey = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/templates/pages`)
-const postTemplatesCollection = computed(() => edgeFirebase.data?.[postTemplateCollectionKey.value] || {})
-const pendingNewPostTemplateState = useState('edge-cms-pending-new-post-template', () => ({}))
-const postTemplatePreviewContextCache = useState('edge-cms-post-template-preview-context-cache', () => ({}))
-const postTemplatePreviewContext = ref(null)
 const selectedThemeId = computed(() => String(
   edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites`]?.[props.site]?.theme || '',
 ).trim())
@@ -744,72 +717,6 @@ const themeColorOptions = computed(() => {
   return [{ name: 'transparent', title: 'Transparent' }, ...options]
 })
 
-const postTemplateStateKey = computed(() => {
-  const orgId = String(edgeGlobal.edgeState.currentOrganization || 'no-org').trim() || 'no-org'
-  const siteId = String(props.site || 'no-site').trim() || 'no-site'
-  return `${orgId}:${siteId}`
-})
-
-const blankPostTemplateTile = {
-  docId: '__blank__',
-  name: 'Blank',
-  description: 'Start a post from scratch.',
-  content: [],
-  structure: [],
-  type: ['Post'],
-}
-
-const postTemplateCardItems = computed(() => {
-  const templates = Object.entries(postTemplatesCollection.value)
-    .map(([docId, doc]) => {
-      const postContent = Array.isArray(doc?.postContent) ? edgeGlobal.dupObject(doc.postContent) : []
-      const fallbackContent = Array.isArray(doc?.content) ? edgeGlobal.dupObject(doc.content) : []
-      const postStructure = Array.isArray(doc?.postStructure) ? edgeGlobal.dupObject(doc.postStructure) : []
-      const fallbackStructure = Array.isArray(doc?.structure) ? edgeGlobal.dupObject(doc.structure) : []
-      const normalizedTemplateDoc = normalizePostBuilderDoc({
-        content: postContent.length ? postContent : fallbackContent,
-        structure: postStructure.length ? postStructure : fallbackStructure,
-      }).normalized
-
-      return {
-        docId,
-        ...(doc || {}),
-        name: String(doc?.name || 'Untitled Template').trim() || 'Untitled Template',
-        description: String(doc?.metaDescription || doc?.description || '').trim(),
-        content: normalizedTemplateDoc.content,
-        structure: normalizedTemplateDoc.structure,
-        post: Boolean(doc?.post),
-        type: normalizeTemplatePageTypes(doc?.type),
-      }
-    })
-    .filter(template => template.type.includes('Post') && !template.post)
-    .sort((left, right) => left.name.localeCompare(right.name))
-
-  return [blankPostTemplateTile, ...templates]
-})
-
-const postTemplateFilterOptions = computed(() => {
-  const tagSet = new Set()
-  for (const template of postTemplateCardItems.value) {
-    if (template.docId === blankPostTemplateTile.docId)
-      continue
-    for (const tag of template.tags || []) {
-      const normalized = typeof tag === 'string' ? tag.trim() : ''
-      if (!normalized || normalized.toLowerCase() === 'quick picks')
-        continue
-      tagSet.add(normalized)
-    }
-  }
-  const tagOptions = Array.from(tagSet)
-    .sort((a, b) => a.localeCompare(b))
-    .map(tag => ({ label: tag, value: tag }))
-
-  return [
-    { label: 'Quick Picks', value: 'quick-picks' },
-    ...tagOptions,
-  ]
-})
-
 const NO_RESTRICTION_RULE_VALUE = '__no_restriction_rule__'
 const restrictionRuleOptions = computed(() => {
   const options = restrictedRules.value
@@ -834,32 +741,6 @@ const getRestrictionRuleLabel = (ruleId) => {
   return restrictedRules.value.find(item => item.id === normalizedRuleId)?.name || normalizedRuleId
 }
 
-const postTemplateFilterMatches = (template, filterValue) => {
-  if (template.docId === blankPostTemplateTile.docId)
-    return true
-  if (filterValue === 'all')
-    return true
-  if (filterValue === 'quick-picks')
-    return Array.isArray(template.tags) && template.tags.map(tag => String(tag || '').toLowerCase()).includes('quick picks')
-  return Array.isArray(template.tags) && template.tags.includes(filterValue)
-}
-
-const filteredPostTemplateCardItems = computed(() => {
-  const templates = postTemplateCardItems.value
-  const filterValue = state.postTemplateFilter
-  const filtered = templates.filter(template => postTemplateFilterMatches(template, filterValue))
-
-  if (filtered.length <= 1 && filterValue === 'quick-picks')
-    return templates
-  if (filtered.length <= 1 && filterValue !== 'all')
-    return templates
-  return filtered
-})
-
-const selectedPostTemplate = computed(() => {
-  return postTemplateCardItems.value.find(template => template.docId === state.selectedPostTemplateId) || blankPostTemplateTile
-})
-const isPostTemplateSelected = templateId => state.selectedPostTemplateId === templateId
 const postsList = computed(() =>
   Object.entries(posts.value)
     .filter(([, data]) => !data.postTypeId)
@@ -1273,6 +1154,7 @@ const buildComparablePostDiffDoc = (doc) => {
     structure: Array.isArray(normalizedDoc?.structure) ? normalizedDoc.structure : [],
     type: normalizePostType(normalizedDoc?.type),
     event: eventComparable(normalizedDoc?.event),
+    eventRegistration: normalizePostType(normalizedDoc?.type) === 'event' ? eventRegistrationDefaults(normalizedDoc?.eventRegistration, normalizedDoc?.event?.registrationUrl) : null,
     publishAt: typeof normalizedDoc?.publishAt === 'string' ? normalizedDoc.publishAt : '',
     publishAtTimezone: typeof normalizedDoc?.publishAtTimezone === 'string' ? normalizedDoc.publishAtTimezone : '',
   }
@@ -1472,6 +1354,9 @@ const scheduledPublishBlockedReason = computed(() => {
   const draftPost = posts.value?.[state.activePostId]
   if (!draftPost || normalizePostType(draftPost.type) !== 'event')
     return ''
+  const registrationProblem = eventRegistrationProblem(draftPost)
+  if (registrationProblem)
+    return registrationProblem
 
   const eventData = normalizeEventData(draftPost.event)
   const endAtMs = eventEndAtMs(eventData)
@@ -2365,85 +2250,10 @@ const createNewPostDocSchema = (postDoc = {}) => {
     event: {
       value: normalizeEventData(postDoc?.event),
     },
+    eventRegistration: {
+      value: postDoc?.eventRegistration || null,
+    },
   }
-}
-
-const buildNewPostDocFromTemplate = (templateDoc) => {
-  if (!templateDoc || templateDoc.docId === blankPostTemplateTile.docId)
-    return {}
-
-  const templateContent = Array.isArray(templateDoc?.content) ? edgeGlobal.dupObject(templateDoc.content) : []
-  const templateStructure = Array.isArray(templateDoc?.structure) ? edgeGlobal.dupObject(templateDoc.structure) : []
-  return {
-    content: templateContent,
-    structure: templateStructure,
-    type: 'post',
-    event: normalizeEventData(),
-  }
-}
-
-const queuePendingNewPostTemplate = (templateDoc) => {
-  pendingNewPostTemplateState.value[postTemplateStateKey.value] = edgeGlobal.dupObject(buildNewPostDocFromTemplate(templateDoc))
-}
-
-const consumePendingNewPostTemplate = () => {
-  const queued = pendingNewPostTemplateState.value?.[postTemplateStateKey.value]
-  if (pendingNewPostTemplateState.value && Object.prototype.hasOwnProperty.call(pendingNewPostTemplateState.value, postTemplateStateKey.value))
-    delete pendingNewPostTemplateState.value[postTemplateStateKey.value]
-  return queued ? edgeGlobal.dupObject(queued) : null
-}
-
-const applyNewPostTemplate = (templateDoc = null) => {
-  state.newDocs.posts = createNewPostDocSchema(buildNewPostDocFromTemplate(templateDoc))
-}
-
-const preparePendingNewPostTemplate = () => {
-  const queuedTemplate = consumePendingNewPostTemplate()
-  state.newDocs.posts = createNewPostDocSchema(queuedTemplate || {})
-}
-
-const resetNewPostDialog = () => {
-  state.postTemplateFilter = 'quick-picks'
-  state.selectedPostTemplateId = blankPostTemplateTile.docId
-}
-
-const openNewPostDialog = () => {
-  resetNewPostDialog()
-  state.newPostDialogOpen = true
-}
-
-const closeNewPostDialog = () => {
-  state.newPostDialogOpen = false
-  resetNewPostDialog()
-}
-
-const templateHasPreview = template => Array.isArray(template?.content) && template.content.length > 0
-
-const postTemplatePreviewRows = (template) => {
-  const structureRows = Array.isArray(template?.structure) ? template.structure : []
-  if (structureRows.length)
-    return structureRows
-
-  const legacyBlocks = Array.isArray(template?.content) ? template.content.filter(Boolean) : []
-  if (!legacyBlocks.length)
-    return []
-
-  return [{
-    id: `${template?.docId || 'template'}-legacy-row`,
-    columns: [{
-      id: `${template?.docId || 'template'}-legacy-col`,
-      span: 12,
-      blocks: legacyBlocks.map(block => block.id).filter(Boolean),
-    }],
-  }]
-}
-
-const resolveTemplateBlockForPreview = (template, blockRef) => {
-  const lookupId = typeof blockRef === 'string' ? blockRef : (blockRef?.id || blockRef?.blockId || '')
-  if (!lookupId)
-    return null
-  const templateBlocks = Array.isArray(template?.content) ? template.content : []
-  return templateBlocks.find(block => block?.id === lookupId || block?.blockId === lookupId) || null
 }
 
 const hasExplicitPostPreviewSpan = (column) => {
@@ -2466,14 +2276,6 @@ const previewGridClass = (row) => {
     6: 'grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-4',
   }
   return classes[count] || classes[1]
-}
-
-const previewColumnStyle = (column) => {
-  if (!hasExplicitPostPreviewSpan(column))
-    return {}
-  const span = Number(column?.span)
-  const safeSpan = Math.min(Math.max(span, 1), 6)
-  return { gridColumn: `span ${safeSpan} / span ${safeSpan}` }
 }
 
 const postColumnSpanClass = (column) => {
@@ -2550,37 +2352,6 @@ const postColumnMobileOrderClass = (row, columnIndex) => {
     6: 'order-6 sm:order-none',
   }
   return classes[order] || ''
-}
-
-const loadPostTemplatePreviewContext = async () => {
-  const siteId = String(props.site || '').trim()
-  if (!siteId) {
-    postTemplatePreviewContext.value = null
-    return
-  }
-
-  const cacheKey = `${edgeGlobal.edgeState.currentOrganization}:${siteId}`
-  const cached = postTemplatePreviewContextCache.value?.[cacheKey]
-  if (cached && typeof cached === 'object') {
-    postTemplatePreviewContext.value = edgeGlobal.dupObject(cached)
-    return
-  }
-
-  try {
-    const staticSearch = new edgeFirebase.SearchStaticData()
-    await staticSearch.getData(`${edgeGlobal.edgeState.organizationDocPath}/sites/${siteId}/published_posts`, [], [], 1)
-    const firstPost = Object.values(staticSearch.results?.data || {})[0] || null
-    if (firstPost && typeof firstPost === 'object') {
-      postTemplatePreviewContextCache.value[cacheKey] = edgeGlobal.dupObject(firstPost)
-      postTemplatePreviewContext.value = edgeGlobal.dupObject(firstPost)
-      return
-    }
-  }
-  catch (error) {
-    console.error('Failed to load post template preview context', error)
-  }
-
-  postTemplatePreviewContext.value = null
 }
 
 const postBlockIndex = (workingDoc, blockId) => {
@@ -2665,27 +2436,6 @@ const resetEditorTracking = () => {
   state.lastAutoSlug = ''
 }
 
-const openNewPost = async () => {
-  await ensurePostsSnapshots()
-  openNewPostDialog()
-}
-
-const startNewPostFromTemplate = () => {
-  const templateDoc = selectedPostTemplate.value
-  if (props.mode === 'list') {
-    queuePendingNewPostTemplate(templateDoc)
-    emit('update:selectedPostId', 'new')
-    closeNewPostDialog()
-    return
-  }
-
-  applyNewPostTemplate(templateDoc)
-  state.activePostId = 'new'
-  resetEditorTracking()
-  state.sheetOpen = true
-  closeNewPostDialog()
-}
-
 const editPost = (postId) => {
   if (props.mode === 'list') {
     emit('update:selectedPostId', postId)
@@ -2764,10 +2514,7 @@ watch(
       return
     }
     if (next === 'new') {
-      preparePendingNewPostTemplate()
-      state.activePostId = 'new'
-      resetEditorTracking()
-      state.sheetOpen = true
+      closeSheet()
       return
     }
     state.activePostId = next
@@ -2784,7 +2531,6 @@ watch(
   [() => organizationDocPath.value, () => props.site, () => edgeGlobal.edgeState.currentOrganization],
   async () => {
     await ensurePostsSnapshots()
-    await loadPostTemplatePreviewContext()
   },
   { immediate: true },
 )
@@ -3106,17 +2852,11 @@ const reindexPublishedPostsToKv = async () => {
     :class="isFullList ? 'h-full min-h-0 flex flex-col overflow-hidden' : 'space-y-4 h-full min-h-0 overflow-y-auto'"
   >
     <header v-if="isFullList" class="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-5">
-      <div><h2 class="text-xl font-semibold">Posts</h2><p class="mt-1 text-sm text-muted-foreground">{{ postsList.length }} {{ postsList.length === 1 ? 'entry' : 'entries' }}</p></div>
-      <edge-shad-button class="gap-2" @click="openNewPost"><Plus class="h-4 w-4" />Add New</edge-shad-button>
+      <div>
+        <h2 class="text-xl font-semibold">Legacy posts</h2>
+        <p class="mt-1 text-sm text-muted-foreground">Edit existing entries here. To add new entries, enable a post type on an index/detail page.</p>
+      </div>
     </header>
-    <edge-shad-button v-else
-      variant="outline"
-      :class="isFullList ? 'h-8 px-3' : 'w-full mt-2 py-0 h-[28px]'"
-      @click="openNewPost"
-    >
-      <Plus class="h-4 w-4" />
-      New Post
-    </edge-shad-button>
 
     <edge-shad-button
       v-if="showDevOnlyActions"
@@ -3297,13 +3037,9 @@ const reindexPublishedPostsToKv = async () => {
             {{ hasPosts ? 'No posts match filters' : 'No posts yet' }}
           </h3>
           <p class="text-sm text-muted-foreground">
-            {{ hasPosts ? 'Adjust search or type filter to see more posts.' : 'Create your first post to start publishing content.' }}
+            {{ hasPosts ? 'Adjust search or type filter to see more posts.' : 'Enable a post type on an index/detail page to create new entries.' }}
           </p>
         </div>
-        <edge-shad-button variant="outline" class="gap-2" @click="openNewPost">
-          <Plus class="h-4 w-4" />
-          New Post
-        </edge-shad-button>
       </div>
     </div>
 
@@ -3425,13 +3161,9 @@ const reindexPublishedPostsToKv = async () => {
             {{ hasPosts ? 'No posts match filters' : 'No posts yet' }}
           </h3>
           <p class="text-sm text-muted-foreground">
-            {{ hasPosts ? 'Adjust search or type filter to see more posts.' : 'Create your first post to start publishing content.' }}
+            {{ hasPosts ? 'Adjust search or type filter to see more posts.' : 'Enable a post type on an index/detail page to create new entries.' }}
           </p>
         </div>
-        <edge-shad-button variant="outline" class="gap-2" @click="openNewPost">
-          <Plus class="h-4 w-4" />
-          New Post
-        </edge-shad-button>
       </div>
     </div>
   </div>
@@ -3483,120 +3215,6 @@ const reindexPublishedPostsToKv = async () => {
           </edge-shad-button>
         </DialogFooter>
       </edge-shad-form>
-    </DialogContent>
-  </edge-shad-dialog>
-
-  <edge-shad-dialog v-model="state.newPostDialogOpen">
-    <DialogContent class="pt-6 w-full max-w-6xl h-[90vh] flex flex-col">
-      <DialogHeader class="pb-2">
-        <DialogTitle class="text-left">
-          Create New Post
-        </DialogTitle>
-        <DialogDescription>
-          Choose a post template or start from a blank post. Only post templates are shown here.
-        </DialogDescription>
-      </DialogHeader>
-      <div class="w-full space-y-4">
-        <edge-shad-select
-          v-model="state.postTemplateFilter"
-          label="Template Tags"
-          :items="postTemplateFilterOptions"
-          item-title="label"
-          item-value="value"
-          placeholder="Select tag"
-        />
-        <p class="text-xs text-muted-foreground">
-          Filter templates by tag or choose Quick Picks for the most commonly used layouts.
-        </p>
-      </div>
-      <div class="min-h-0 flex-1 overflow-y-auto pr-1">
-        <div class="grid grid-cols-1 gap-3 auto-rows-fr pb-2 sm:grid-cols-2 lg:grid-cols-4">
-          <button
-            v-for="template in filteredPostTemplateCardItems"
-            :key="template.docId"
-            type="button"
-            class="rounded-lg border bg-card p-3 text-left transition focus:outline-none focus-visible:ring-2 flex flex-col gap-3"
-            :class="isPostTemplateSelected(template.docId) ? 'border-primary ring-2 ring-primary/50 shadow-lg' : 'border-border hover:border-primary/40'"
-            :aria-pressed="isPostTemplateSelected(template.docId)"
-            @click="state.selectedPostTemplateId = template.docId"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="truncate font-semibold">{{ template.name }}</span>
-              <File class="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div class="template-scale-wrapper rounded-md border border-dashed border-border/60 bg-background/80">
-              <div class="template-scale-inner">
-                <div class="template-scale-content space-y-4">
-                  <template v-if="template.docId === blankPostTemplateTile.docId">
-                    <div class="mt-[100px] flex h-32 items-center justify-center text-[100px] text-muted-foreground">
-                      Blank post
-                    </div>
-                  </template>
-                  <template v-else-if="templateHasPreview(template)">
-                    <div
-                      v-for="(row, rowIndex) in postTemplatePreviewRows(template)"
-                      :key="`${template.docId}-row-${row.id || rowIndex}`"
-                      class="w-full"
-                    >
-                      <div :class="previewGridClass(row)">
-                        <div
-                          v-for="(column, colIndex) in row.columns"
-                          :key="`${template.docId}-row-${row.id || rowIndex}-col-${column.id || colIndex}`"
-                          class="min-w-0"
-                          :style="previewColumnStyle(column)"
-                        >
-                          <div
-                            v-for="(blockRef, blockIdx) in column.blocks || []"
-                            :key="`${template.docId}-row-${row.id || rowIndex}-col-${column.id || colIndex}-block-${blockIdx}`"
-                            class="relative"
-                          >
-                            <edge-cms-override-block-badge
-                              :is-override-block="resolveTemplateBlockForPreview(template, blockRef)?.isOverrideBlock === true"
-                              :scale-compensation="5"
-                            />
-                            <edge-cms-block-api
-                              v-if="resolveTemplateBlockForPreview(template, blockRef)"
-                              :content="resolveTemplateBlockForPreview(template, blockRef).content"
-                              :template-version="resolveTemplateBlockForPreview(template, blockRef).templateVersion"
-                              :template="resolveTemplateBlockForPreview(template, blockRef).template"
-                              :schema="resolveTemplateBlockForPreview(template, blockRef).schema"
-                              :data-sources="resolveTemplateBlockForPreview(template, blockRef).dataSources"
-                              :values="resolveTemplateBlockForPreview(template, blockRef).values"
-                              :meta="resolveTemplateBlockForPreview(template, blockRef).meta"
-                              :theme="theme"
-                              :site-id="props.site"
-                              :render-context="postTemplatePreviewContext"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </template>
-                  <template v-else>
-                    <div class="mt-[100px] flex h-32 items-center justify-center text-[100px] text-muted-foreground">
-                      No blocks yet
-                    </div>
-                  </template>
-                </div>
-              </div>
-            </div>
-            <p v-if="template.description" class="line-clamp-2 text-xs text-muted-foreground">
-              {{ template.description }}
-            </p>
-          </button>
-        </div>
-      </div>
-      <DialogFooter class="flex justify-between pt-2">
-        <edge-shad-button variant="outline" @click="closeNewPostDialog">
-          Cancel
-        </edge-shad-button>
-        <edge-shad-button
-          class="w-full bg-slate-800 text-white hover:bg-slate-400"
-          @click="startNewPostFromTemplate"
-        >
-          Continue
-        </edge-shad-button>
-      </DialogFooter>
     </DialogContent>
   </edge-shad-dialog>
 
@@ -4115,6 +3733,9 @@ const reindexPublishedPostsToKv = async () => {
                 <span class="min-w-0 truncate pr-1 text-sm font-bold whitespace-nowrap sm:text-base">{{ sheetTitle }}</span>
               </div>
               <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <edge-shad-button type="button" variant="outline" size="sm" @click="state.postDetailsOpen = true">
+                  <Settings2 class="mr-1 h-4 w-4" /> Post details
+                </edge-shad-button>
                 <edge-shad-button v-if="slotProps.workingDoc.type === 'event'" type="button" variant="outline" size="sm" @click="state.eventDialogOpen = true"><Clock3 class="mr-1 h-4 w-4" />Event details</edge-shad-button>
                 <edge-shad-button type="button" variant="outline" size="sm" @click="state.publishDialogOpen = true"><FileCheck class="mr-1 h-4 w-4" />Publishing</edge-shad-button>
                 <edge-shad-button
@@ -4207,66 +3828,26 @@ const reindexPublishedPostsToKv = async () => {
         </template>
         <template #main="slotProps">
           <div class="p-5 h-[calc(100vh-190px)] overflow-y-auto">
-            <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-              <div class="order-2 space-y-4 self-start">
+            <div>
+              <div>
                 <Dialog v-model:open="state.publishDialogOpen">
                   <DialogContent class="max-h-[85vh] max-w-lg overflow-y-auto">
                     <DialogHeader><DialogTitle>Publishing</DialogTitle><DialogDescription>Publish now, choose a publication date, or schedule this post.</DialogDescription></DialogHeader>
                     <edge-cms-post-publishing :model-value="state.publishAtInput" :status="activePostPublishStatus" :last-published="lastPublishedTime(state.activePostId)" :scheduled-at="activePost?.publishAt || ''" :scheduled-label="formatTimestamp(activePost?.publishAt)" :busy="slotProps.submitting" :unsaved="slotProps.unsavedChanges" :is-new="isCreating" :schedule-blocked-reason="scheduledPublishBlockedReason" :error="activePost?.publishAtError || ''" @update:model-value="handlePublishAtInputUpdate" @publish="publishPost(state.activePostId)" @schedule="schedulePostPublish(state.activePostId)" @unpublish="unPublishPost(state.activePostId)" @clear="clearScheduledPublish(state.activePostId)" />
                   </DialogContent>
                 </Dialog>
-                <div class="rounded-lg border border-border bg-muted/20 p-4 space-y-4">
-                  <div class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Entry details
-                  </div>
-                  <edge-shad-input
-                    v-model="slotProps.workingDoc.title"
-                    name="title"
-                    label="Title"
-                    :disabled="slotProps.submitting"
-                  />
-                  <edge-shad-input
-                    v-model="slotProps.workingDoc.name"
-                    name="name"
-                    label="Name (slug used in URL)"
-                  />
-                  <edge-shad-textarea
-                    v-model="slotProps.workingDoc.blurb"
-                    name="blurb"
-                    label="Preview text"
-                    :disabled="slotProps.submitting"
-                    rows="4"
-                  />
-                  <edge-shad-select-tags
-                    v-model="slotProps.workingDoc.tags"
-                    name="tags"
-                    label="Tags"
-                    placeholder="Add a tag"
-                    :disabled="slotProps.submitting"
-                    :items="getTagsFromPosts"
-                    :allow-additions="true"
-                    @add="addTag"
-                  />
-                  <edge-shad-select
-                    v-model="slotProps.workingDoc.type"
-                    :items="POST_TYPE_OPTIONS"
-                    item-title="label"
-                    item-value="value"
-                    name="type"
-                    label="Post Type"
-                    :disabled="slotProps.submitting"
-                  />
-                </div>
-                <Dialog v-model:open="state.eventDialogOpen">
-                  <DialogContent class="max-h-[85vh] max-w-xl overflow-y-auto">
-                    <DialogHeader><DialogTitle>Event details</DialogTitle><DialogDescription>Event dates, location and registration. Save the post to keep these changes.</DialogDescription></DialogHeader>
-                    <edge-cms-post-event-fields v-model="slotProps.workingDoc.event" :disabled="slotProps.submitting" />
-                    <DialogFooter><edge-shad-button type="button" variant="outline" @click="state.eventDialogOpen = false">Done</edge-shad-button></DialogFooter>
-                  </DialogContent>
-                </Dialog>
-                <div class="rounded-lg border border-border bg-muted/20 p-4">
-                  <edge-cms-block-input v-model="slotProps.workingDoc.featuredImage" field="featuredImage" type="image" label="Featured image" :site="site" />
-                </div>
+                <edge-cms-post-editor-panels
+                  v-model:details-open="state.postDetailsOpen"
+                  v-model:event-open="state.eventDialogOpen"
+                  :post="slotProps.workingDoc"
+                  :site="site"
+                  :is-event="slotProps.workingDoc.type === 'event'"
+                  :post-types="POST_TYPE_OPTIONS"
+                  :tag-options="getTagsFromPosts"
+                  :disabled="slotProps.submitting"
+                  @patch="Object.assign(slotProps.workingDoc, $event)"
+                  @add-tag="addTag"
+                />
               </div>
               <div class="space-y-6">
                 <div class="rounded-lg border border-border bg-muted/20 p-4 space-y-4">
@@ -4482,7 +4063,13 @@ const reindexPublishedPostsToKv = async () => {
       >
         <template #main="slotProps">
           <div class="p-6 space-y-4  h-[calc(100vh-122px)] overflow-y-auto">
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-wrap justify-end gap-2">
+              <edge-shad-button type="button" variant="outline" size="sm" @click="state.postDetailsOpen = true">
+                <Settings2 class="mr-1 h-4 w-4" /> Post details
+              </edge-shad-button>
+              <edge-shad-button v-if="slotProps.workingDoc.type === 'event'" type="button" variant="outline" size="sm" @click="state.eventDialogOpen = true">
+                <Clock3 class="mr-1 h-4 w-4" /> Event details
+              </edge-shad-button>
               <edge-shad-button
                 v-if="!isCreating"
                 type="button"
@@ -4509,59 +4096,17 @@ const reindexPublishedPostsToKv = async () => {
                 </template>
               </edge-shad-button>
             </div>
-            <edge-shad-input
-              v-model="slotProps.workingDoc.name"
-              name="name"
-              label="Name"
-            />
-            <edge-shad-input
-              v-model="slotProps.workingDoc.title"
-              name="title"
-              label="Title"
+            <edge-cms-post-editor-panels
+              v-model:details-open="state.postDetailsOpen"
+              v-model:event-open="state.eventDialogOpen"
+              :post="slotProps.workingDoc"
+              :site="site"
+              :is-event="slotProps.workingDoc.type === 'event'"
+              :post-types="POST_TYPE_OPTIONS"
+              :tag-options="getTagsFromPosts"
               :disabled="slotProps.submitting"
-            />
-            <div class="relative bg-muted py-2 h-48 rounded-md flex items-center justify-center hover:opacity-80 transition-opacity cursor-pointer">
-              <div class="bg-black/80 absolute left-0 top-0 w-full h-full opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center z-10 cursor-pointer">
-                <Dialog v-model:open="state.imageOpen">
-                  <DialogTrigger as-child>
-                    <edge-shad-button variant="outline" class="bg-white text-black hover:bg-gray-200">
-                      <ImagePlus class="h-5 w-5" />
-                      Select Image
-                    </edge-shad-button>
-                  </DialogTrigger>
-                  <DialogContent class="w-full max-w-[1200px] max-h-[80vh] overflow-hidden">
-                    <DialogHeader>
-                      <DialogTitle>Select Image</DialogTitle>
-                      <DialogDescription />
-                    </DialogHeader>
-                    <edge-cms-media-manager
-                      :site="props.site"
-                      :select-mode="true"
-                      :default-tags="['Featured Images']"
-                      @select="(url) => { slotProps.workingDoc.featuredImage = url; state.imageOpen = false; }"
-                    />
-                  </DialogContent>
-                </Dialog>
-              </div>
-              <img v-if="slotProps.workingDoc.featuredImage" :src="slotProps.workingDoc.featuredImage" class="mb-2 max-h-40 mx-auto object-contain">
-              <span v-else class="text-sm text-muted-foreground italic">No featured image selected, click to select</span>
-            </div>
-            <edge-shad-select-tags
-              v-model="slotProps.workingDoc.tags"
-              name="tags"
-              label="Tags"
-              placeholder="Add a tag"
-              :disabled="slotProps.submitting"
-              :items="getTagsFromPosts"
-              :allow-additions="true"
-              @add="addTag"
-            />
-            <edge-shad-textarea
-              v-model="slotProps.workingDoc.blurb"
-              name="blurb"
-              label="Content Blurb / Preview"
-              :disabled="slotProps.submitting"
-              rows="8"
+              @patch="Object.assign(slotProps.workingDoc, $event)"
+              @add-tag="addTag"
             />
             <div class="space-y-3">
               <div class="flex items-center justify-between">
@@ -4761,32 +4306,5 @@ const reindexPublishedPostsToKv = async () => {
 <style scoped>
 .cms-post-preview-mode :deep([data-cms-preview-surface]) {
   color: initial !important;
-}
-
-.template-scale-wrapper {
-  width: 100%;
-  overflow: hidden;
-  position: relative;
-  border-radius: 0.5rem;
-  height: 400px;
-}
-
-.template-scale-wrapper :deep(*) {
-  pointer-events: none !important;
-  user-select: none;
-}
-
-.template-scale-inner {
-  transform-origin: top left;
-  display: inline-block;
-  width: 100%;
-  height: 400px;
-  overflow: hidden;
-}
-
-.template-scale-content {
-  transform: scale(0.2);
-  transform-origin: top left;
-  width: 500%;
 }
 </style>

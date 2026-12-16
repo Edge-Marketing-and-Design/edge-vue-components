@@ -32,6 +32,7 @@ const setup = (model = draft, standalonePreview = true) => {
     canOpenFieldEditor: ref(true),
     EDITOR_CONTROL_CLICK_SELECTOR: '[data-cms-block-control]',
     isTemplateV2BlockDoc: doc => doc?.templateVersion === 2,
+    isEventRegistrationBlock: doc => doc?.eventRegistrationForm?.version === 1,
     isMalformedLegacyTemplateV2Doc: () => false,
     buildMetaFromTemplateV2DataSourceControls: () => ({}),
     buildCmsBlockEditorDraftValues,
@@ -65,7 +66,7 @@ const setup = (model = draft, standalonePreview = true) => {
     section('const blockContentSourceDoc =', '// Display-only data for a custom type'),
     section('const openEditor =', 'const getAuthoredFieldMeta ='),
     section('const orderedMeta =', 'const hasEditableArrayControls ='),
-    section('const save = () =>', 'watch(siteAllowsSelfRegistration,'),
+    section('const save = async () =>', 'watch(siteAllowsSelfRegistration,'),
   ].join('\n')
   const editor = runInNewContext(`${declarations}; ({ openEditor, save, orderedMeta, resolvedRenderBlock, loadSourceBlockDoc })`, context)
   return { editor, state, modelValue, props, library, snapshots, orderedTemplates }
@@ -80,7 +81,7 @@ test('unreleased inputs open from the exact Block Editor preview definition', as
   assert.equal(editor.orderedMeta.value[0].field, 'addedInput')
   assert.equal(orderedTemplates[0], draft.template)
   state.draft.addedInput = 'Preview-only test value'
-  editor.save()
+  await editor.save()
   assert.equal(modelValue.value.values.addedInput, 'Preview-only test value')
   assert.deepEqual(library, released, 'Trying an input does not write or release the library block')
   assert.deepEqual(snapshots, [], 'Own-definition previews do not fetch released schema')

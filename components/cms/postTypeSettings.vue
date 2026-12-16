@@ -34,10 +34,19 @@ const fieldSummary = computed(() => {
 <template>
   <section v-if="page.post" class="space-y-4">
     <edge-shad-checkbox :model-value="modelValue?.enabled === true" name="custom-post-type" item-class="!mt-0" @update:model-value="value => set({ enabled: value === true })">
-      <span class="block text-sm font-medium">Use as a custom post type</span>
+      <span class="block text-sm font-medium">Enable as a post type</span>
       <span class="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">Add {{ page.name || 'this page' }} to this site's content menu. Its detail layout becomes the entry form.</span>
     </edge-shad-checkbox>
     <div v-if="modelValue?.enabled" class="space-y-3 pl-1">
+      <edge-shad-select
+        :model-value="modelValue.event === true ? 'event' : 'post'"
+        :items="[{ id: 'post', label: 'Post' }, { id: 'event', label: 'Event' }]"
+        item-title="label" item-value="id" label="Entry type"
+        @update:model-value="value => set({ event: value === 'event' })"
+      />
+      <p v-if="modelValue.event" class="text-xs text-muted-foreground">
+        Events include dates, location, and registration settings. To collect registrations, mark a form on the detail layout as the event registration form.
+      </p>
       <div class="space-y-2">
         <span id="post-type-icon-label" class="text-sm font-medium">Menu icon</span>
         <Popover v-model:open="iconPickerOpen">
@@ -65,10 +74,6 @@ const fieldSummary = computed(() => {
           </PopoverContent>
         </Popover>
       </div>
-      <edge-shad-checkbox :model-value="modelValue?.event === true" name="custom-post-type-event" item-class="!mt-0" @update:model-value="value => set({ event: value === true })">
-        <span class="block text-sm font-medium">Event entries</span>
-        <span class="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">Include event dates, location and registration details for this type.</span>
-      </edge-shad-checkbox>
       <p v-if="fieldSummary.error" role="alert" class="text-sm text-destructive">
         {{ fieldSummary.error }}
       </p>

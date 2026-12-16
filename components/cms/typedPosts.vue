@@ -1,15 +1,19 @@
 <script setup>
-import { ArrowLeft, CalendarClock, CalendarDays, Eye, FileText, History, Loader2, Plus, Save, Trash2 } from 'lucide-vue-next'
+import { ArrowLeft, CalendarClock, CalendarDays, Eye, FileText, History, Loader2, Plus, Save, Settings2, Trash2 } from 'lucide-vue-next'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { buildPostTypeFields, buildTypedPost, getPostPath, postTypeSchema, preparePostTypePage, setPostPath, withPostProjection } from '../../lib/cmsPostTypes'
 import { buildCmsPostLiveUrl } from '../../lib/cmsPostRoutes'
 import { buildPostEntryPreviewBlock, postEntryPreviewRows } from '../../lib/cmsPostEntryPreview'
 import { normalizePostEvent, postEventPublishProblem } from '../../lib/cmsPostEvents.mjs'
+import { eventRegistrationProblem } from '../../lib/cmsEventRegistration.mjs'
 import { POST_BLURB_MAX, slugify, uniquePostSlug } from '../../lib/cmsOperations'
 import { findCmsPageRoute } from '../../lib/cmsPublishedSitePreview'
+import { postEntryDetailsIssues } from '../../lib/cmsPostEntryDetails.mjs'
+import { postSectionEntries } from '../../lib/cmsPostSectionEntries.mjs'
 
 const props = defineProps({ site: { type: String, required: true }, definition: { type: Object, required: true }, theme: { type: Object, default: null }, canManageRestrictions: { type: Boolean, default: false } })
+const emit = defineEmits(['open-existing-post'])
 const edgeFirebase = inject('edgeFirebase')
 const origin = inject('cmsPublishedSiteOrigin', ref(''))
 const collection = computed(() => `sites/${props.site}/posts`)
@@ -17,7 +21,7 @@ const base = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/$
 const path = computed(() => `${base.value}/posts`)
 const snapshots = computed(() => edgeFirebase.data?.[`${base.value}/published_posts`] || {})
 const publishedPages = computed(() => edgeFirebase.data?.[`${base.value}/published`] || {})
-const records = computed(() => Object.entries(edgeFirebase.data?.[path.value] || {}).filter(([, post]) => post.postTypeId === props.definition.id).map(([id, post]) => ({ ...post, docId: id })))
+const records = computed(() => postSectionEntries(edgeFirebase.data?.[path.value], props.definition))
 const selected = ref('')
 const search = ref('')
 const saving = ref(false)
@@ -25,6 +29,11 @@ const error = ref('')
 const schedule = ref('')
 const publishOpen = ref(false)
 const eventOpen = ref(false)
+const postDetailsOpen = ref(false)
+const startingEntry = ref(false)
+const showDetailsIssues = ref(false)
+const sitePosts = computed(() => Object.entries(edgeFirebase.data?.[path.value] || {}).map(([id, post]) => ({ ...post, docId: id })))
+const detailsIssues = doc => postEntryDetailsIssues(doc, sitePosts.value)
 const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const localDateInput = (value) => {
   const date = value ? new Date(value) : new Date()
@@ -44,14 +53,21 @@ const discardPublishedOpen = ref(false)
 const loading = ref(false)
 const fields = computed(() => buildPostTypeFields(sessionPage.value || props.definition.page))
 const visible = computed(() => records.value.filter(post => `${post.title} ${post.name} ${post.blurb}`.toLowerCase().includes(search.value.toLowerCase())).sort((a, b) => (b.doc_created_at || 0) - (a.doc_created_at || 0)))
-const sourcePost = computed(() => records.value.find(post => post.docId === selected.value))
+const sourcePost = computed(() => records.value.find(post => post.postTypeId === props.definition.id && post.docId === selected.value))
 const blockRows = computed(() => postEntryPreviewRows(sessionPage.value))
-const schema = toTypedSchema(z.object({ title: z.string().min(1, 'Title is required'), name: z.string().min(1, 'URL slug is required'), blurb: z.string().min(1, 'Preview text is required').max(POST_BLURB_MAX, `Preview text must be at most ${POST_BLURB_MAX} characters`) }).passthrough())
+const schema = toTypedSchema(z.object({
+  title: z.string().trim().min(1, 'Title is required'),
+  name: z.string().trim().min(1, 'URL slug is required'),
+  blurb: z.string().max(POST_BLURB_MAX, `Preview text must be at most ${POST_BLURB_MAX} characters`).optional(),
+}).passthrough())
 const initial = computed(() => {
   const doc = { title: '', name: '', blurb: '', tags: [], featuredImage: '', postTypeId: props.definition.id, postTypeSchema: postTypeSchema(sessionPage.value || props.definition.page), type: props.definition.type }
   if (eventType.value)
     doc.event = normalizePostEvent({}, userTimezone)
+  if (eventType.value)
+    doc.eventRegistration = null
   for (const field of fields.value) setPostPath(doc, field.field, field.default)
+  Object.assign(doc, { title: '', name: '', blurb: '' })
   return Object.fromEntries(Object.entries(doc).map(([key, value]) => [key, { value }]))
 },
 )
@@ -86,6 +102,51 @@ const open = (id) => {
   schedule.value = localDateInput(sourcePost.value?.publishAt || sourcePost.value?.publishedAt)
   publishOpen.value = false
   eventOpen.value = false
+  startingEntry.value = id === 'new'
+  showDetailsIssues.value = false
+  postDetailsOpen.value = startingEntry.value
+}
+const openEntry = (post) => {
+  if (!post.postTypeId) {
+    emit('open-existing-post', post.docId)
+    return
+  }
+  open(post.docId)
+}
+const setPostDetailsOpen = (open) => {
+  if (!open && startingEntry.value) {
+    startingEntry.value = false
+    unsaved.value = false
+    selected.value = ''
+  }
+  postDetailsOpen.value = open
+  if (!open)
+    showDetailsIssues.value = false
+}
+const revealDetailsIssues = () => {
+  showDetailsIssues.value = true
+  postDetailsOpen.value = true
+}
+const checkDetails = (doc) => {
+  if (Object.keys(detailsIssues(doc)).length) {
+    revealDetailsIssues()
+    return false
+  }
+  return true
+}
+const continueEntry = (doc) => {
+  if (!checkDetails(doc))
+    return
+  startingEntry.value = false
+  setPostDetailsOpen(false)
+}
+const saveFromToolbar = (slot) => {
+  if (checkDetails(slot.workingDoc))
+    return slot.onSubmit()
+}
+const handleEditorError = (errors) => {
+  if (errors?.title || errors?.name || errors?.blurb)
+    revealDetailsIssues()
 }
 watch(() => [props.site, props.definition.id], () => {
   selected.value = ''
@@ -127,19 +188,22 @@ const updateWorkingDoc = (doc) => {
 }
 
 const save = async (doc) => {
+  if (!checkDetails(doc))
+    throw new Error('Correct the highlighted fields in Post details.')
+  if (startingEntry.value)
+    continueEntry(doc)
   const current = edgeFirebase.data?.[`${base.value}/pages`]?.[props.definition.id]
   if (!current || postTypeSchema(current) !== postTypeSchema(sessionPage.value)
     || JSON.stringify((current.postContent || []).filter(block => block.useForCustomPost === true).map(block => block.id)) !== JSON.stringify((sessionPage.value?.postContent || []).filter(block => block.useForCustomPost === true).map(block => block.id)))
     throw new Error('The detail page changed. Reopen the post to load its latest fields.')
   const name = String(doc.name || '').trim().toLowerCase()
-  if (!/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(name))
-    throw new Error('Use letters, numbers, dashes or underscores for the URL slug.')
-  const duplicates = Object.entries(edgeFirebase.data?.[path.value] || {}).some(([id, post]) => id !== doc.docId && post.name === name)
-  if (duplicates)
-    throw new Error('That URL slug is already used by another post in this site.')
   if (doc.restrictionRuleId && !(siteDoc.value.restrictedContent?.rules || []).some(rule => rule.id === doc.restrictionRuleId))
     throw new Error('Choose an existing access rule for this site.')
-  const payload = buildTypedPost({ page: current, pageId: props.definition.id, post: { ...doc, name }, previous: sourcePost.value || {} })
+  const payload = buildTypedPost({ page: current, pageId: props.definition.id, post: { ...doc, name, title: doc.title.trim() }, previous: sourcePost.value || {} })
+  if (eventType.value)
+    payload.eventRegistration = doc.eventRegistration || null
+  else
+    delete payload.eventRegistration
   const result = await edgeFirebase.storeDoc(path.value, payload)
   if (result?.success === false)
     throw new Error(result.message || 'Unable to save post.')
@@ -174,7 +238,7 @@ const publish = (at = null) => run(async () => {
     throw new Error('Save your changes before publishing.')
   const payload = withPostProjection(buildTypedPost({ page, pageId: props.definition.id, post, previous: post, forPublication: true }), page)
   const publishTime = at || new Date(schedule.value).toISOString()
-  const blocked = postEventPublishProblem(payload, Date.parse(publishTime))
+  const blocked = eventRegistrationProblem(payload, page) || postEventPublishProblem(payload, Date.parse(publishTime))
   if (blocked)
     throw new Error(blocked)
   payload.publishedAt = publishTime
@@ -203,7 +267,7 @@ const schedulePost = () => run(async () => {
   const page = publishedPages.value[props.definition.id]
   if (!page?.postType?.enabled || (page.postType.event === true) !== eventType.value)
     throw new Error('Publish this type’s defining page and event setting before scheduling its entries.')
-  const blocked = postEventPublishProblem(sourcePost.value, Date.parse(schedule.value))
+  const blocked = eventRegistrationProblem(sourcePost.value, page) || postEventPublishProblem(sourcePost.value, Date.parse(schedule.value))
   if (blocked)
     throw new Error(blocked)
   if (Date.parse(schedule.value) <= Date.now()) {
@@ -277,7 +341,7 @@ const historicalPost = computed(() => {
 },
 )
 const compareRows = (before, after) => {
-  const paths = [...new Set(['title', 'name', 'blurb', 'tags', 'featuredImage', 'restrictionRuleId', 'event', ...fields.value.map(field => field.field)])]
+  const paths = [...new Set(['title', 'name', 'blurb', 'tags', 'featuredImage', 'restrictionRuleId', 'event', 'eventRegistration', ...fields.value.map(field => field.field)])]
   const display = value => value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
   return paths.filter(field => JSON.stringify(getPostPath(before, field)) !== JSON.stringify(getPostPath(after, field))).map(field => ({ field, before: display(getPostPath(before, field)), after: display(getPostPath(after, field)) }))
 }
@@ -310,7 +374,7 @@ const publicationStatus = computed(() => ({
   badgeClass: 'text-muted-foreground',
   canPublish: true,
   canUnpublish: !!published.value,
-  publishBlockedReason: (!publishedPages.value[props.definition.id]?.postType?.enabled || (publishedPages.value[props.definition.id]?.postType?.event === true) !== eventType.value) ? 'Publish this type’s defining page and event setting first.' : postEventPublishProblem(sourcePost.value),
+  publishBlockedReason: (!publishedPages.value[props.definition.id]?.postType?.enabled || (publishedPages.value[props.definition.id]?.postType?.event === true) !== eventType.value) ? 'Publish this type’s defining page and event setting first.' : (eventRegistrationProblem(sourcePost.value, publishedPages.value[props.definition.id]) || postEventPublishProblem(sourcePost.value)),
 }))
 const clearSchedule = () => run(async () => {
   const result = await edgeFirebase.changeDoc(path.value, selected.value, { publishAt: '', publishAtTimezone: '', publishAtError: '' })
@@ -353,7 +417,7 @@ const liveUrl = computed(() => {
           {{ search ? 'No matching entries.' : 'No entries yet. Add your first one.' }}
         </p>
         <div v-else class="divide-y divide-border overflow-hidden rounded-lg border border-border">
-          <button v-for="post in visible" :key="post.docId" type="button" class="flex w-full items-center gap-4 px-4 py-4 text-left transition hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" @click="open(post.docId)">
+          <button v-for="post in visible" :key="post.docId" type="button" class="flex w-full items-center gap-4 px-4 py-4 text-left transition hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" @click="openEntry(post)">
             <img v-if="post.featuredImage" :src="post.featuredImage" alt="" class="h-14 w-20 rounded-md object-cover">
             <FileText v-else class="h-8 w-8 shrink-0 text-muted-foreground" />
             <div class="min-w-0 flex-1">
@@ -368,7 +432,7 @@ const liveUrl = computed(() => {
         </div>
       </div>
     </template>
-    <edge-editor v-else :key="`${definition.id}:${editorRevision}`" :collection="collection" :doc-id="selected" :schema="schema" :new-doc-schema="initial" :save-handler="save" class="min-h-0 flex-1 overflow-y-auto rounded-none border-0 shadow-none" :no-close-after-save="true" :show-header="true" :show-footer="false" card-content-class="px-0" @saved="saved" @working-doc="updateWorkingDoc" @unsaved-changes="value => unsaved = value">
+    <edge-editor v-else :key="`${definition.id}:${editorRevision}`" :collection="collection" :doc-id="selected" :schema="schema" :new-doc-schema="initial" :save-handler="save" class="min-h-0 flex-1 overflow-y-auto rounded-none border-0 shadow-none" :no-close-after-save="true" :show-header="true" :show-footer="false" card-content-class="px-0" @saved="saved" @working-doc="updateWorkingDoc" @unsaved-changes="value => unsaved = value" @error="handleEditorError">
       <template #header="slot">
         <div class="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background p-3">
           <div class="flex items-center gap-2">
@@ -386,6 +450,9 @@ const liveUrl = computed(() => {
             <edge-shad-button v-if="published && status !== 'Published'" type="button" variant="ghost" size="sm" :disabled="unsaved || saving" @click="discardPublishedOpen = true">
               Discard changes
             </edge-shad-button>
+            <edge-shad-button type="button" variant="outline" size="sm" @click="postDetailsOpen = true">
+              <Settings2 class="mr-1 h-4 w-4" />Post details
+            </edge-shad-button>
             <edge-shad-button v-if="eventType" type="button" variant="outline" size="sm" @click="eventOpen = true">
               <CalendarDays class="mr-1 h-4 w-4" />Event details
             </edge-shad-button>
@@ -398,14 +465,14 @@ const liveUrl = computed(() => {
             <edge-shad-button v-if="sourcePost" type="button" variant="ghost" size="icon" aria-label="Delete post" :disabled="saving" @click="deleteOpen = true">
               <Trash2 class="h-4 w-4" />
             </edge-shad-button>
-            <edge-shad-button type="submit" size="sm" :disabled="slot.submitting || saving || !slot.unsavedChanges">
+            <edge-shad-button type="button" size="sm" :disabled="slot.submitting || saving || !slot.unsavedChanges" @click="saveFromToolbar(slot)">
               <Loader2 v-if="slot.submitting" class="mr-1 h-4 w-4 animate-spin" /><Save v-else class="mr-1 h-4 w-4" />Save
             </edge-shad-button>
           </div>
         </div>
       </template>
       <template #main="slot">
-        <div class="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div class="p-5">
           <div class="min-w-0 space-y-4">
             <p class="px-1 text-xs text-muted-foreground">
               Select an area below to edit its content.
@@ -442,35 +509,20 @@ const liveUrl = computed(() => {
               No custom-post fields yet. Mark the Detail layout's content blocks “Use for custom posts” to include them here.
             </p>
           </div>
-          <aside class="space-y-4 rounded-lg border border-border bg-muted/20 p-4 self-start">
-            <h3 class="text-sm font-semibold">
-              Entry details
-            </h3>
-            <edge-shad-input v-model="slot.workingDoc.title" name="title" label="Title" />
-            <edge-shad-input v-model="slot.workingDoc.name" name="name" label="URL slug" />
-            <edge-shad-textarea v-model="slot.workingDoc.blurb" name="blurb" label="Preview text" :rows="4" />
-            <edge-shad-tags v-model="slot.workingDoc.tags" name="tags" label="Tags" />
-            <edge-shad-select v-if="canManageRestrictions && siteDoc.restrictedContent?.enabled" :model-value="accessSelectValue(slot.workingDoc.restrictionRuleId)" name="restrictionRuleId" label="Access" :items="accessItems" item-title="name" item-value="id" @update:model-value="value => slot.workingDoc.restrictionRuleId = accessStoredValue(value)" />
-            <edge-cms-block-input v-model="slot.workingDoc.featuredImage" field="featuredImage" type="image" label="Featured image" :site="site" />
-          </aside>
         </div>
-        <Dialog v-model:open="eventOpen">
-          <DialogContent class="max-h-[85vh] max-w-xl overflow-y-auto">
-            <DialogHeader><DialogTitle>Event details</DialogTitle><DialogDescription>Event dates, location and registration. Save the entry to keep these changes.</DialogDescription></DialogHeader>
-            <edge-cms-post-event-fields v-if="slot.workingDoc.event" v-model="slot.workingDoc.event" :disabled="saving || slot.submitting" />
-            <p v-else class="text-sm text-muted-foreground">
-              This entry predates event support. Choose Add event details, then fill in its dates and location.
-            </p>
-            <edge-shad-button v-if="!slot.workingDoc.event" type="button" @click="slot.workingDoc.event = normalizePostEvent({}, userTimezone)">
-              Add event details
-            </edge-shad-button>
-            <DialogFooter>
-              <edge-shad-button type="button" variant="outline" @click="eventOpen = false">
-                Done
-              </edge-shad-button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <edge-cms-post-editor-panels
+          :details-open="postDetailsOpen" v-model:event-open="eventOpen"
+          :post="slot.workingDoc" :site="site" :is-event="eventType" :type-label="definition.name" :disabled="saving || slot.submitting"
+          :registration-blocks="definition.page.postContent" :published-registration-blocks="publishedPages[definition.id]?.postContent" :registration-theme="typeTheme"
+          :starting-entry="startingEntry" :issues="showDetailsIssues ? detailsIssues(slot.workingDoc) : {}"
+          @update:details-open="setPostDetailsOpen" @continue="continueEntry(slot.workingDoc)"
+          @patch="Object.assign(slot.workingDoc, $event)"
+          @add-event="slot.workingDoc.event = normalizePostEvent({}, userTimezone)"
+        >
+          <template #extra>
+            <edge-shad-select v-if="canManageRestrictions && siteDoc.restrictedContent?.enabled" :model-value="accessSelectValue(slot.workingDoc.restrictionRuleId)" name="restrictionRuleId" label="Access" :items="accessItems" item-title="name" item-value="id" @update:model-value="value => slot.workingDoc.restrictionRuleId = accessStoredValue(value)" />
+          </template>
+        </edge-cms-post-editor-panels>
       </template>
       <template #footer />
     </edge-editor>

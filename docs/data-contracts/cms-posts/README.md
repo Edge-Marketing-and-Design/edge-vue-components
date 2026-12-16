@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-11-11, custom type index key and blurb shortening in index metadata checked against the code
+Last verified: 2026-12-16, local registration form preview and published form validation; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -192,6 +192,47 @@ Each Hub lists the tests in its own checkout under "This Hub". Shared:
 - `edge/docs/data-contracts/cms-operations/README.md`: the readiness report, the
   post reads and the draft-only `post.*` operations.
 
+## Event registration
+
+Both editors keep title, slug, preview text, tags, type, and featured image
+in **Post Details**, leaving the main canvas for content. Event posts also
+have a separate **Event Details → Registration** panel for the registration
+method and payment settings. Place an ordinary block with one simple HTML
+form on the Event post type’s Detail layout. In the placed block’s settings,
+select **Use as the event registration form** and save the block and page.
+This is instance-owned and mutually exclusive with **Use for custom posts**.
+Keep input names stable when changing labels or order.
+
+For Free and Paid events, **Event Details → Registration** shows a read-only
+preview of the one marked form from the saved detail layout. The preview
+cannot submit, notes unpublished layout changes, and warns when the form is
+missing or ambiguous. It is hidden for No registration and External link.
+
+The event's
+canonical post carries `eventRegistration`: `mode` (`none`, `external`,
+`free`, or `paid`), `url`, and the paid `connectionId` and
+`priceId`. This is not list metadata and does not contain credentials or
+attendee data. Existing `event.registrationUrl` remains an external link
+for posts without a new configuration. Changing schema labels does not
+change the event post ID or the inbox folder. The editor owns registration
+settings; generic post agent operations do not configure payments.
+Intake uses the published defining page’s `postContent` for typed entries.
+It recognizes the marked instance by `eventRegistrationForm.version: 1`
+and validates against the ordered fields recorded from its rendered form
+when the block was saved. The published block and field mapping must match
+the saved source digest; re-save and publish the block after changing its
+template or values. Other forms on the page are unchanged. Old `eventRegistration.fields` remains a
+fallback only if there is no block; invalid or duplicate blocks fail
+validation rather than silently accepting the old answers.
+
+The Hub validates answers against the published event before accepting a
+registration. Active scheduled events only; restricted posts must use an
+external link. Paid events use a fixed, active one-time Stripe price from
+the chosen organization connection. The backend pins the chosen connection
+and price to each pending checkout; changing an organization default cannot
+change an earlier payment. The renderer must adopt the event registration
+contract before these forms go public.
+
 ## Page-defined custom post types
 
 An ordinary site's index/detail page (`post: true`) can opt into
@@ -200,14 +241,29 @@ the type. The site-local Content sidebar uses the first nonempty matching
 `menuTitle` in the saved site menus (including folders and Not In Menu),
 falling back to the page name or ID. Display labels do not change the page's
 route slug or type identity. It shows its selected supported icon and a
-filtered list. Add New goes directly
-to a values-only editor built from that page's marked detail blocks/structure. The
-normal Posts editor continues handling existing copied-layout posts/events.
+filtered list. **Add New** opens Post Details first. Enter a title, confirm
+the generated URL slug, and continue to the values-only editor built from
+the page's marked detail blocks. Preview text is optional in the Hub editor,
+with a 250-character maximum. If required details are missing on save, the
+typed editor reopens Post Details and identifies the fields to fix.
+The site header shows a content tab only for an enabled index/detail page;
+there is no generic Posts or Legacy posts tab. Existing copied-layout posts
+are not moved or deleted, and their published URLs and rendering are unchanged.
+For a staged conversion, `postType.legacyPostIds` on the draft defining
+page can explicitly list existing, site-local post document IDs in that
+page's Hub tab. Those entries open the copied-layout editor; entries already
+assigned to any page-defined type are not reassigned by this list. It is
+Hub-only metadata: it does not alter the public post query or assign a type
+to the existing documents. Keep the defining page unpublished until the
+public index, detail layout, and other consumers are ready for the cutover.
+Enabling a type on a legacy section scopes its published post sources to the
+new type, so migrate its entries and verify its routes before publishing the
+converted page.
 
 Page Settings opened from either the site menu or the page preview exposes
-the Index/Detail checkbox. The shared Use as a custom post type control is
-shown only while that page's `post` checkbox is checked, with its icon and
-event options bound to the same working page's `postType`. Unchecking
+the Index/Detail checkbox. **Enable as a post type** is shown only while that
+page's `post` checkbox is checked, with its icon and **Post** or **Event**
+selection bound to the same working page's `postType`. Unchecking
 Index/Detail hides the control without deleting its saved options. Post-only
 template definitions retain their existing checkbox exclusion.
 

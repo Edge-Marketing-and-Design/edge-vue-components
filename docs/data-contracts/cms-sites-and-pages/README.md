@@ -2,7 +2,7 @@
 
 Status: in use for every site the CMS publishes.
 
-Last verified: 2026-12-03, automatic cache-routing lifecycle and publication gates checked with local unit tests; no production routing deployment in this change
+Last verified: 2026-12-16, Inbox grouping and free registration checked locally; paid intake and signed webhook behavior tested without live charges
 
 A site is an organization's website: its settings, menus and domains, and
 the draft pages assembled from block instances. Publishing copies a page or
@@ -443,6 +443,18 @@ proxy to Hub `POST /api/history/{orgId}` (`cms-trackHistory`), with
 site context. The Hub records the history/action and sends the form email; a
 Hub may add its own consumers of the same submitted data (its "This Hub"
 section names them).
+
+Inbox opens directly to one form or event folder; there is no combined view.
+Submissions with no recoverable source stay in the Unknown form folder. Forms use their
+saved page/block identity, an optional renderer-provided `data.formSource`
+(`key` and friendly `name`), and path fallback for legacy entries without
+IDs. Route-like folder names are displayed as readable labels, not new
+identities. The folder rail filters a full-width message list; public form
+answers supply a sender and short preview where possible. Open a message
+to read its full contents in a dialog. Event folders use `data.eventPostId`.
+Confirmed free and paid registrations appear under `action: "Event Registration"`
+on the same site `lead-actions` collection. Pending and failed payments
+never enter the inbox, analytics history, or notification email.
 
 - Envelope `userId` is only a claimed visitor identity. Identified requests must
   include `firebaseIdToken` at the envelope level. The Hub verifies it with this

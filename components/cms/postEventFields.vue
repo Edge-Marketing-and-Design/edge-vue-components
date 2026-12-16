@@ -85,22 +85,13 @@ const EVENT_STATUS_OPTIONS = ['scheduled', 'cancelled', 'completed'].map(value =
       :disabled="disabled"
       rows="3"
     />
-    <div class="grid gap-4 md:grid-cols-2">
-      <edge-shad-input
-        v-model="event.meetingUrl"
-        name="event-meeting-url"
-        label="Meeting URL"
-        type="url"
-        :disabled="disabled"
-      />
-      <edge-shad-input
-        v-model="event.registrationUrl"
-        name="event-registration-url"
-        label="Registration URL"
-        type="url"
-        :disabled="disabled"
-      />
-    </div>
+    <edge-shad-input
+      v-model="event.meetingUrl"
+      name="event-meeting-url"
+      label="Meeting URL"
+      type="url"
+      :disabled="disabled"
+    />
     <div class="grid gap-4 md:grid-cols-2 items-center">
       <edge-shad-input
         v-model.number="event.capacity"

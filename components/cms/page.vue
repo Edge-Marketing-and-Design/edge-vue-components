@@ -1954,6 +1954,7 @@ function resolveSyncedPageBlock(block) {
     blockId,
     synced: resolvedBlock.synced ?? currentBlockDoc.synced ?? false,
     useForCustomPost: resolvedBlock.useForCustomPost === true,
+    ...(resolvedBlock.eventRegistrationForm ? { eventRegistrationForm: edgeGlobal.dupObject(resolvedBlock.eventRegistrationForm) } : {}),
     values: edgeGlobal.dupObject(resolvedBlock.values || {}),
     meta: mergeSyncedBlockMeta(currentBlockDoc.meta, resolvedBlock.meta),
     ...(instanceProtection ? { protection: instanceProtection } : {}),
@@ -1999,6 +2000,7 @@ function buildComparablePageBlock(block) {
       blockId,
       synced: block.synced ?? currentBlockDoc.synced ?? false,
       useForCustomPost: block.useForCustomPost === true,
+      ...(block.eventRegistrationForm ? { eventRegistrationForm: block.eventRegistrationForm } : {}),
       values: edgeGlobal.dupObject(block.values || {}),
       meta: comparableMeta,
       protection: isObjectRecord(block.protection) ? edgeGlobal.dupObject(block.protection) : {},
@@ -4565,6 +4567,7 @@ const hasUnsavedChanges = (changes) => {
                                         v-model="slotProps.workingDoc.postContent[blockIndex(slotProps.workingDoc, blockId, true)]"
                                         :preview-block="customTypeDetailPreview(slotProps.workingDoc, blockId)"
                                         :custom-post-type-detail="slotProps.workingDoc.post === true && slotProps.workingDoc.postType?.enabled === true"
+                                        :event-registration-detail="slotProps.workingDoc.postType?.enabled === true && slotProps.workingDoc.postType?.event === true"
                                         :render-context="pagePreviewRenderContext"
                                         :edit-mode="state.editMode"
                                         :override-clicks-in-edit-mode="state.editMode"

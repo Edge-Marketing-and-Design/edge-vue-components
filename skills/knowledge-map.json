@@ -259,6 +259,30 @@
       ]
     },
     {
+      "id": "event-registration-and-inbox",
+      "name": "Event registration, Stripe confirmation and inbox folders",
+      "code": [
+        "edge/components/cms/postEditorPanels.vue",
+        "edge/components/cms/eventRegistrationFields.vue",
+        "edge/components/cms/eventRegistrationPreview.vue",
+        "edge/components/cms/postEventSettings.vue",
+        "edge/lib/cmsEventRegistration.mjs",
+        "edge/lib/cmsEventFormMarkup.mjs",
+        { "path": "edge/components/cms/block.vue", "diffPattern": "eventRegistrationForm|useForEventRegistration|compileEventRegistrationForm" },
+        { "path": "edge/components/cms/page.vue", "diffPattern": "eventRegistrationForm|event-registration-detail" },
+        "edge/lib/cmsInbox.mjs",
+        { "path": "edge/components/cms/site.vue", "diffPattern": "INBOX_ACTIONS|submissionBucket|inboxBuckets" },
+        { "path": "functions/cms.js", "diffPattern": "[Ee]ventRegistration|EVENT_PAYMENT_PURPOSE|CMS_EVENT_REGISTRATION_INTAKE_KEY" },
+        { "path": "edge/functions/cms.js", "diffPattern": "[Ee]ventRegistration|EVENT_PAYMENT_PURPOSE|CMS_EVENT_REGISTRATION_INTAKE_KEY" }
+      ],
+      "documents": [
+        { "path": "edge/docs/data-contracts/cms-posts/README.md", "section": "Event registration", "says": "Canonical published registration settings and how existing external URLs behave" },
+        { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Contact form history and recipient routing", "says": "Inbox source IDs and the confirmed registration action" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "3. Post-launch (the live domain)", "says": "Registration fulfillment verification and the difference from ordinary form tests" },
+        { "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" }
+      ]
+    },
+    {
       "id": "contact-forms",
       "name": "Contact form routing and form tests",
       "code": [
@@ -298,6 +322,8 @@
         "edge/components/cms/typedPosts.vue",
         { "path": "edge/components/cms/block.vue", "diffPattern": "customPost|contentEditorAdapter|preview-edit-control|draftPostPreview" },
         "edge/lib/cmsPostEntryPreview.js",
+        "edge/lib/cmsPostEntryDetails.mjs",
+        "edge/lib/cmsPostSectionEntries.mjs",
         "edge/lib/cmsDraftPostPreview.js",
         "edge/lib/cmsPostTypes.js",
         "functions/helpers/cmsPostTypes.mjs",
