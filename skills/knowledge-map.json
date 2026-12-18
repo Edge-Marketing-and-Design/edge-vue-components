@@ -240,7 +240,7 @@
         "edge/composables/useMediaImageReadiness.js"
       ],
       "documents": [
-        { "path": "edge/functions/agentGuide/cms-agent-guide.md", "section": "Add images", "says": "How agents upload and reference images (cms_upload_media, variants, ready status)" },
+        { "path": "edge/functions/agentGuide/cms-agent-guide.md", "section": "Add images and PDFs", "says": "How agents upload and reference images and PDFs (cms_upload_media, kinds, limits, variants, ready status)" },
         { "path": "edge/skills/edge-block-package/reference/block-updates.md", "section": "Media", "says": "How design changes to images are applied" },
         { "path": "edge/skills/edge-design-to-site/SKILL.md", "section": "Images", "says": "Images come from the Hub's media; the upload flow" }
       ]

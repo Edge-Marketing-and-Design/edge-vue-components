@@ -69,7 +69,9 @@ const setup = ({ seed = {}, fetchSource, canDo } = {}) => {
   const sleep = async (ms) => {
     clock.now += ms
     for (const [docPath, data] of fake.docs) {
-      if (docPath.startsWith('organizations/a/files/') && finish.has(data.fileName) && !data.cloudflareImageVariants)
+      if (docPath.startsWith('organizations/a/files/') && finish.has(data.fileName) && data.contentType === 'application/pdf' && !data.r2URL)
+        fake.docs.set(docPath, { ...data, r2URL: `https://files.test/${data.filePath}`, uploadCompletedToR2: true })
+      else if (docPath.startsWith('organizations/a/files/') && finish.has(data.fileName) && !data.cloudflareImageVariants)
         fake.docs.set(docPath, { ...data, cloudflareImageVariants: [`https://imagedelivery.net/h/${data.docId}/public`, `https://imagedelivery.net/h/${data.docId}/thumbnail`], edgeMediaImageState: { status: 'complete' } })
     }
   }
@@ -105,6 +107,7 @@ const webp = () => {
   bytes.writeUIntLE(49, 27, 3)
   return bytes
 }
+const pdf = (salt = '') => Buffer.from(`%PDF-1.7\n%${salt}\n1 0 obj\n<<>>\nendobj\n%%EOF\n`, 'latin1')
 const caller = { connectionId: 'c1', client: 'edge-cms-remote-mcp' }
 const filesIn = env => [...env.docs.entries()].filter(([key]) => key.startsWith('organizations/a/files/'))
 
@@ -188,6 +191,13 @@ test('image types come from the bytes; SVG, unknown types and oversized images a
   assert.throws(() => media.inspectImage(Buffer.alloc(0)), { problemCode: 'unsupported-type' })
   assert.throws(() => media.inspectImage(png(13000, 10)), { problemCode: 'too-large' })
   assert.throws(() => media.inspectImage(png(11000, 11000)), { problemCode: 'too-large' })
+  assert.deepEqual(media.inspectImage(pdf()), { kind: 'pdf', ext: 'pdf', contentType: 'application/pdf', width: 0, height: 0 })
+  assert.equal(media.inspectImage(Buffer.concat([Buffer.from('junk before the header\n'), pdf()])).kind, 'pdf')
+  const bigImage = Buffer.concat([png(), Buffer.alloc(media.MEDIA_LIMITS.MAX_BYTES)])
+  assert.throws(() => media.inspectImage(bigImage), { problemCode: 'too-large' })
+  const bigPdf = Buffer.concat([pdf(), Buffer.alloc(media.MEDIA_LIMITS.MAX_PDF_BYTES)])
+  assert.throws(() => media.inspectImage(bigPdf), { problemCode: 'too-large' })
+  assert.equal(media.inspectImage(Buffer.concat([pdf(), Buffer.alloc(media.MEDIA_LIMITS.MAX_BYTES)])).kind, 'pdf', 'a PDF may be over the image cap')
 })
 
 test('a URL upload makes the same file document and Storage object as a Hub upload', async () => {
@@ -259,7 +269,7 @@ test('uploads deduplicate by source URL and by content, adding missing tags', as
 })
 
 test('each source fails on its own; inline bytes, SVG and the daily limit are refused (fetched sources count)', async () => {
-  const env = setup({ seed: { 'agent-media-usage/a-2026-11-03': { count: 197 } } })
+  const env = setup({ seed: { 'agent-media-usage/a-2026-11-03': { count: 797 } } })
   env.sources.set('https://old.example/logo.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))
   env.sources.set('https://old.example/1.png', png(10, 10, 1))
   env.sources.set('https://old.example/2.png', png(10, 10, 2))
@@ -283,7 +293,8 @@ test('each source fails on its own; inline bytes, SVG and the daily limit are re
     caller,
   })
   assert.deepEqual(files.map(file => file.problemCode || file.status), ['svg-unsupported', 'inline-bytes-unsupported', 'blocked-address', 'fetch-failed', 'processing', 'daily-limit', 'daily-limit'])
-  assert.equal(env.docs.get('agent-media-usage/a-2026-11-03').count, 200)
+  assert.equal(env.docs.get('agent-media-usage/a-2026-11-03').count, 800)
+  assert.match(files[5].message, /800 agent uploads/)
   assert.equal(filesIn(env).length, 1)
 })
 
@@ -387,7 +398,7 @@ test('upload links refuse expired links, revoked connections, lost rights and no
   assert.equal(getRes.statusCode, 405)
 })
 
-test('find lists image media newest first by ids, source, name, tags and site', async () => {
+test('find lists image and PDF media newest first by ids, source, name, tags and site', async () => {
   const env = setup({
     seed: {
       'organizations/a/files/old': { name: 'Team photo.jpg', fileName: 'team.jpg', contentType: 'image/jpeg', uploadTime: 1, meta: { tags: ['TEAM'], cmssite: ['all'] }, cloudflareImageVariants: ['https://imagedelivery.net/h/old/public'] },
@@ -397,16 +408,55 @@ test('find lists image media newest first by ids, source, name, tags and site', 
     },
   })
   const find = body => env.service.find({ uid: 'owner', orgId: 'a', body })
-  assert.deepEqual((await find({})).files.map(file => file.fileId), ['new', 'other', 'old'])
+  assert.deepEqual((await find({})).files.map(file => file.fileId), ['pdf', 'new', 'other', 'old'])
+  assert.deepEqual((await find({ kind: 'image' })).files.map(file => file.fileId), ['new', 'other', 'old'])
+  assert.deepEqual((await find({ kind: 'pdf' })).files.map(file => [file.fileId, file.kind, file.status]), [['pdf', 'pdf', 'processing']])
+  await assert.rejects(find({ kind: 'video' }), { code: 'invalid-argument' })
   assert.deepEqual((await find({ query: 'TEAM' })).files.map(file => [file.fileId, file.url]), [['old', 'https://imagedelivery.net/h/old/public']])
-  assert.deepEqual((await find({ tags: ['hero'] })).files.map(file => [file.fileId, file.status, file.url]), [['new', 'processing', null], ['other', 'failed', null]])
+  assert.deepEqual((await find({ tags: ['hero'], kind: 'image' })).files.map(file => [file.fileId, file.status, file.url]), [['new', 'processing', null], ['other', 'failed', null]])
   assert.deepEqual((await find({ siteId: 's' })).files.map(file => file.fileId), ['new', 'old'])
   assert.deepEqual((await find({ sourceUrl: 'https://old.example/b.png' })).files.map(file => [file.fileId, file.message]), [['other', 'Bad image']])
   const byId = await find({ fileIds: ['old', 'gone'] })
   assert.deepEqual([byId.files.map(file => file.fileId), byId.missing], [['old'], ['gone']])
-  const first = await find({ limit: 2 })
+  const first = await find({ limit: 2, kind: 'image' })
   assert.equal(first.nextStartAfter, 'other')
-  assert.deepEqual((await find({ limit: 2, startAfter: first.nextStartAfter })).files.map(file => file.fileId), ['old'])
+  assert.deepEqual((await find({ limit: 2, kind: 'image', startAfter: first.nextStartAfter })).files.map(file => file.fileId), ['old'])
   env.denied.add('read:organizations/a/files')
   await assert.rejects(find({}), { code: 'permission-denied' })
+})
+
+test('a PDF goes through the same upload path and its url is the Hub file URL', async () => {
+  const env = setup()
+  assert.equal(env.media.MEDIA_LIMITS.DAILY_LIMIT, 800)
+  env.sources.set('https://old.example/docs/Spring Menu.pdf', pdf())
+  env.finish.add('Spring-Menu.pdf')
+  const [entry] = (await env.service.upload({ uid: 'owner', orgId: 'a', body: { siteId: 's', tags: ['MENUS'], sources: [{ url: 'https://old.example/docs/Spring Menu.pdf' }] }, caller })).files
+  assert.equal(entry.kind, 'pdf')
+  assert.equal(entry.status, 'ready')
+  const filePath = `organizations-a-images/${entry.fileId}-Spring-Menu.pdf`
+  assert.equal(entry.url, `https://files.test/${filePath}`)
+  assert.deepEqual(entry.variants, {})
+  const doc = env.docs.get(`organizations/a/files/${entry.fileId}`)
+  assert.equal(doc.contentType, 'application/pdf')
+  assert.equal(doc.directory, 'images')
+  assert.deepEqual(doc.meta, { tags: ['MENUS'], cmsmedia: true, cmssite: ['s'] })
+  assert.equal(doc.agentUpload.width, null)
+  assert.equal(env.objects.get(filePath).options.metadata.metadata.contentType, 'application/pdf')
+
+  // Unnamed PDFs get a document name; a PDF with no R2 copy yet is processing.
+  env.sources.set('https://old.example/download', pdf('2'))
+  const [unnamed] = (await env.service.upload({ uid: 'owner', orgId: 'a', body: { tags: ['MENUS'], sources: [{ url: 'https://old.example/download' }], waitSeconds: 0 }, caller })).files
+  assert.equal(unnamed.name, 'download.pdf')
+  assert.equal(unnamed.status, 'processing')
+  assert.equal(unnamed.url, null)
+
+  // Local PDFs: the link accepts .pdf up to the PDF cap.
+  const { files } = await env.service.upload({ uid: 'owner', orgId: 'a', body: { tags: ['MENUS'], sources: [{ localFile: { name: 'brochure.pdf', size: 15 * 1024 * 1024 } }, { localFile: { name: 'huge.pdf', size: 26 * 1024 * 1024 } }, { localFile: { name: 'notes.docx' } }] }, caller })
+  assert.deepEqual(files.map(file => file.problemCode || file.status), ['awaiting-upload', 'too-large', 'unsupported-type'])
+  env.finish.add('brochure.pdf')
+  const res = await put(env, files[0].upload.headers.Authorization.replace('Bearer ', ''), pdf('3'))
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.body.files[0].kind, 'pdf')
+  assert.equal(res.body.files[0].status, 'ready')
+  assert.equal(env.docs.get('agent-media-usage/a-2026-11-03').count, 3)
 })
