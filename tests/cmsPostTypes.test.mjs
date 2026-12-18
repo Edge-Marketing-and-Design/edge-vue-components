@@ -55,6 +55,18 @@ test('row reordering preserves schema identity, while incompatible fields block 
   definition.postContent[0].schema.headline.type = 'richtext'
   assert.throws(() => buildTypedPost({ page: definition, pageId: 'a', post: saved }), /fields changed/)
 })
+test('an entry saved before a detail field change can be reopened and saved', () => {
+  const definition = page()
+  const saved = buildTypedPost({ page: definition, pageId: 'a', post: post() })
+  definition.postContent[0].schema.gallery = { type: 'array', value: [], schema: { image: { type: 'image' } } }
+  assert.throws(() => buildTypedPost({ page: definition, pageId: 'a', post: saved }), /fields changed/)
+  const resaved = buildTypedPost({ page: definition, pageId: 'a', post: { ...saved, postTypeSchema: postTypeSchema(definition) }, previous: saved })
+  assert.equal(resaved.postTypeSchema, postTypeSchema(definition))
+  assert.equal(resaved.headline, 'Actual headline')
+  // The editor's save sends the current fingerprint after its own stale-editor check.
+  const editorSource = readFileSync(new URL('../components/cms/typedPosts.vue', import.meta.url), 'utf8')
+  assert.match(editorSource, /post: \{ \.\.\.doc, name, postTypeSchema: postTypeSchema\(current\) \}/)
+})
 test('the installed renderer renders a values-only post with its page template unchanged', async () => {
   const definition = preparePostTypePage(page(), 'a')
   const saved = buildTypedPost({ page: definition, pageId: 'a', post: post() })

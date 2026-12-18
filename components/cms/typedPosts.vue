@@ -139,7 +139,9 @@ const save = async (doc) => {
     throw new Error('That URL slug is already used by another post in this site.')
   if (doc.restrictionRuleId && !(siteDoc.value.restrictedContent?.rules || []).some(rule => rule.id === doc.restrictionRuleId))
     throw new Error('Choose an existing access rule for this site.')
-  const payload = buildTypedPost({ page: current, pageId: props.definition.id, post: { ...doc, name }, previous: sourcePost.value || {} })
+  // This editor was opened on the current detail fields (checked above), so its
+  // save carries their fingerprint, replacing one stored before a field change.
+  const payload = buildTypedPost({ page: current, pageId: props.definition.id, post: { ...doc, name, postTypeSchema: postTypeSchema(current) }, previous: sourcePost.value || {} })
   const result = await edgeFirebase.storeDoc(path.value, payload)
   if (result?.success === false)
     throw new Error(result.message || 'Unable to save post.')
