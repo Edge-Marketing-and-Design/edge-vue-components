@@ -81,8 +81,8 @@ test('preview loader keeps post drafts local while other sources retain their ca
 
 test('custom index preview context is wired only to the main area and site thumbnails', () => {
   const page = readFileSync(new URL('../components/cms/page.vue', import.meta.url), 'utf8')
-  const mainStart = page.indexOf('<TabsContent value="list" class="mt-0">')
-  const main = page.slice(mainStart, page.indexOf('<TabsContent value="post"', mainStart))
+  const mainStart = page.indexOf('<TabsContent value="list" class="mt-0 h-full min-h-0">')
+  const main = page.slice(mainStart, page.indexOf('</TabsContent>', mainStart))
   assert.match(main, /:draft-post-preview="draftPostPreviewContext\(slotProps.workingDoc/)
   assert.equal((page.match(/:draft-post-preview=/g) || []).length, 1, 'Detail previews keep their existing single-entry behavior')
   const site = readFileSync(new URL('../components/cms/site.vue', import.meta.url), 'utf8')

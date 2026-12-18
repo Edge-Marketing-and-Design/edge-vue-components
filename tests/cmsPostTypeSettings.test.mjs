@@ -56,9 +56,9 @@ test('shared custom-post control is visible only when Index/Detail is checked', 
     setup: () => ({ page: { name: 'persons', post }, modelValue: { enabled: false }, set() {} }),
     render,
   }))
-  assert.match(await html(true), /Use as a custom post type/)
-  assert.doesNotMatch(await html(false), /Use as a custom post type/)
-  assert.doesNotMatch(await html(undefined), /Use as a custom post type/)
+  assert.match(await html(true), /Enable as a post type/)
+  assert.doesNotMatch(await html(false), /Enable as a post type/)
+  assert.doesNotMatch(await html(undefined), /Enable as a post type/)
 })
 
 for (const [name, descriptor] of [['menu', menu], ['page', page]]) {

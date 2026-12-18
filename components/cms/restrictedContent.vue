@@ -1,6 +1,6 @@
 <script setup>
 import { toTypedSchema } from '@vee-validate/zod'
-import { Check, ChevronDown, GripVertical, LockKeyhole, Plus, RefreshCw, Search, Settings2, ShieldCheck, Trash2, UserRoundCheck, Users } from 'lucide-vue-next'
+import { Check, GripVertical, LockKeyhole, Plus, RefreshCw, Search, Settings2, ShieldCheck, Trash2, UserRoundCheck, Users } from 'lucide-vue-next'
 import * as z from 'zod'
 
 const props = defineProps({
@@ -164,117 +164,20 @@ const normalizeRestrictedRules = (value = []) => {
     .filter(item => item.id)
 }
 
-const createStripeIntegrationDefaults = () => ({
-  publishableKey: '',
-  secretKey: '',
-  webhookSecret: '',
-})
-
-const buildStripeIntegration = (value = {}) => {
-  const normalizedValue = (value && typeof value === 'object') ? value : {}
-  return {
-    ...createStripeIntegrationDefaults(),
-    ...normalizedValue,
-  }
-}
-
-const isStripeIntegrationEmpty = (value = {}) => {
-  const normalized = buildStripeIntegration(value)
-  return !String(normalized.publishableKey || '').trim()
-    && !String(normalized.secretKey || '').trim()
-    && !String(normalized.webhookSecret || '').trim()
-}
-
-const isStripeIntegrationConfigured = (value = {}) => {
-  const normalized = buildStripeIntegration(value)
-  return Boolean(
-    String(normalized.publishableKey || '').trim()
-    && String(normalized.secretKey || '').trim()
-    && String(normalized.webhookSecret || '').trim()
-  )
-}
-
 const membersCollection = computed(() => `sites/${props.siteId}/audience-users`)
 const membersCollectionPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/${membersCollection.value}`)
 const pagesCollectionPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/${props.siteId}/pages`)
 const postsCollectionPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/${props.siteId}/posts`)
 const audienceUsersCollectionPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/${props.siteId}/audience-users`)
-const stripeIntegrationCollectionPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/${props.siteId}/private-integrations`)
 const publishedSiteSettingsCollectionPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/published-site-settings`)
-
-const pickStripeIntegrationDoc = (value = {}) => {
-  const normalized = (value && typeof value === 'object') ? value : {}
-  const directStripe = normalized?.stripe
-  if (directStripe && typeof directStripe === 'object')
-    return directStripe
-
-  const candidates = Object.values(normalized)
-    .filter(item => item && typeof item === 'object')
-    .filter(item => item.publishableKey || item.secretKey || item.webhookSecret)
-
-  if (!candidates.length)
-    return {}
-
-  candidates.sort((a, b) => {
-    const aUpdated = Number(a?.doc_updated_at || a?.docUpdatedAt || a?.doc_created_at || a?.docCreatedAt || 0)
-    const bUpdated = Number(b?.doc_updated_at || b?.docUpdatedAt || b?.doc_created_at || b?.docCreatedAt || 0)
-    return bUpdated - aUpdated
-  })
-
-  return candidates[0] || {}
-}
 
 const sitePages = computed(() => edgeFirebase.data?.[pagesCollectionPath.value] || {})
 const sitePosts = computed(() => edgeFirebase.data?.[postsCollectionPath.value] || {})
-const stripeIntegrationDoc = computed(() => pickStripeIntegrationDoc(edgeFirebase.data?.[stripeIntegrationCollectionPath.value] || {}))
 
 const currentSettings = computed(() => buildRestrictedSettings(props.siteDoc?.restrictedContent))
-const currentStripeIntegration = computed(() => buildStripeIntegration({
-  publishableKey: props.siteDoc?.restrictedContent?.stripePublishableKey || '',
-  ...stripeIntegrationDoc.value,
-}))
-
-const normalizeDomain = (value) => {
-  if (!value)
-    return ''
-  let normalized = String(value).trim().toLowerCase()
-  if (!normalized)
-    return ''
-  if (normalized.includes('://')) {
-    try {
-      normalized = new URL(normalized).host
-    }
-    catch {
-      normalized = normalized.split('://').pop() || normalized
-    }
-  }
-  normalized = normalized.split('/')[0] || ''
-  return normalized.replace(/\.+$/g, '')
-}
-
-const firstValidDomain = (domains) => {
-  if (!Array.isArray(domains))
-    return ''
-  for (const domain of domains) {
-    const normalized = normalizeDomain(domain)
-    if (normalized)
-      return normalized
-  }
-  return ''
-}
-
-const membersStripeWebhookUrl = computed(() => {
-  const browserOrigin = typeof window !== 'undefined' ? String(window.location.origin || '').trim().replace(/\/+$/, '') : ''
-  if (browserOrigin)
-    return `${browserOrigin}/api/members-stripe`
-  const host = firstValidDomain(props.siteDoc?.domains)
-  return host ? `https://${host}/api/members-stripe` : ''
-})
-
 const state = reactive({
   activeTab: 'members',
   settings: buildRestrictedSettings(),
-  stripeIntegration: createStripeIntegrationDefaults(),
   ruleFilter: '',
   memberFilter: '',
   memberPage: 1,
@@ -283,7 +186,6 @@ const state = reactive({
   selectedRuleId: '',
   selectedMemberId: '',
   settingsSaving: false,
-  stripeSaving: false,
   ruleWorkingDoc: createRuleDoc(),
   ruleSubmitting: false,
   ruleError: '',
@@ -338,8 +240,6 @@ const state = reactive({
   ruleStripeSyncing: false,
   ruleStripeSyncError: '',
   ruleImagePickerOpen: false,
-  stripeSettingsOpen: true,
-  stripeSettingsTouched: false,
 })
 
 const memberSchema = toTypedSchema(z.object({
@@ -1160,10 +1060,6 @@ const settingsDirty = computed(() => {
   return JSON.stringify(normalizeObject(buildRestrictedSettings(state.settings))) !== JSON.stringify(normalizeObject(currentSettings.value))
 })
 
-const stripeDirty = computed(() => {
-  return JSON.stringify(normalizeObject(buildStripeIntegration(state.stripeIntegration))) !== JSON.stringify(normalizeObject(currentStripeIntegration.value))
-})
-
 const statusClass = (status) => {
   const normalized = String(status || '').toLowerCase()
   if (normalized === 'revoked')
@@ -1175,12 +1071,6 @@ const statusClass = (status) => {
 
 const syncSettingsFromSiteDoc = () => {
   state.settings = buildRestrictedSettings(props.siteDoc?.restrictedContent)
-}
-
-const syncStripeIntegrationFromDoc = () => {
-  state.stripeIntegration = buildStripeIntegration(currentStripeIntegration.value)
-  if (!state.stripeSettingsTouched)
-    state.stripeSettingsOpen = !isStripeIntegrationConfigured(state.stripeIntegration)
 }
 
 const persistRestrictedSettings = async (nextSettings, options = {}) => {
@@ -1236,71 +1126,6 @@ const updateMembershipSetting = async (field, value) => {
   finally {
     state.settingsSaving = false
   }
-}
-
-const saveStripeIntegration = async () => {
-  if (!props.canManage || state.stripeSaving)
-    return
-  state.stripeSaving = true
-  try {
-    const uid = String(edgeFirebase?.user?.uid || edgeFirebase?.user?.firebaseUser?.uid || '').trim()
-    const payload = {
-      docId: 'stripe',
-      ...buildStripeIntegration(state.stripeIntegration),
-      ...(uid ? { uid } : {}),
-    }
-    let result = null
-    try {
-      result = await edgeFirebase.storeDocRaw(stripeIntegrationCollectionPath.value, payload, 'stripe')
-    }
-    catch (rawError) {
-      console.warn('saveStripeIntegration storeDocRaw failed, retrying storeDoc', rawError)
-      result = await edgeFirebase.storeDoc(stripeIntegrationCollectionPath.value, payload)
-    }
-    if (result?.success === false)
-      throw new Error(String(result?.message || 'Unable to save Stripe settings right now.'))
-    state.stripeIntegration = buildStripeIntegration(payload)
-    const orgId = String(edgeGlobal?.edgeState?.currentOrganization || '').trim()
-    if (uid && orgId && props.siteId) {
-      try {
-        const brandingResponse = await edgeFirebase.runFunction('cms-restrictedContentSyncStripeBranding', {
-          uid,
-          orgId,
-          siteId: props.siteId,
-        })
-        const brandingResult = brandingResponse?.data || brandingResponse || {}
-        if (brandingResult?.applied === true)
-          edgeFirebase?.toast?.success?.('Stripe settings saved and Stripe branding logo synced from site logo.')
-        else
-          edgeFirebase?.toast?.success?.('Stripe settings saved.')
-      }
-      catch (brandingError) {
-        console.error('saveStripeIntegration branding sync failed', brandingError)
-        edgeFirebase?.toast?.success?.('Stripe settings saved.')
-        edgeFirebase?.toast?.error?.(String(brandingError?.message || 'Stripe branding logo sync failed.'))
-      }
-    }
-    else {
-      edgeFirebase?.toast?.success?.('Stripe settings saved.')
-    }
-    await openStripeCatalogImportDialog()
-  }
-  catch (error) {
-    console.error('saveStripeIntegration failed', error)
-    edgeFirebase?.toast?.error?.(String(error?.message || 'Unable to save Stripe settings right now.'))
-  }
-  finally {
-    state.stripeSaving = false
-  }
-}
-
-const resetStripeIntegration = () => {
-  syncStripeIntegrationFromDoc()
-}
-
-const toggleStripeSettingsOpen = () => {
-  state.stripeSettingsTouched = true
-  state.stripeSettingsOpen = !state.stripeSettingsOpen
 }
 
 const getStripeCatalogSelectionState = (productId) => {
@@ -1595,8 +1420,6 @@ const startSnapshots = async () => {
     tasks.push(edgeFirebase.startSnapshot(pagesCollectionPath.value))
   if (!edgeFirebase.data?.[postsCollectionPath.value])
     tasks.push(edgeFirebase.startSnapshot(postsCollectionPath.value))
-  if (!edgeFirebase.data?.[stripeIntegrationCollectionPath.value])
-    tasks.push(edgeFirebase.startSnapshot(stripeIntegrationCollectionPath.value))
   if (tasks.length)
     await Promise.allSettled(tasks)
 }
@@ -1621,8 +1444,6 @@ const stopSnapshots = async () => {
     tasks.push(edgeFirebase.stopSnapshot(pagesCollectionPath.value))
   if (postsCollectionPath.value)
     tasks.push(edgeFirebase.stopSnapshot(postsCollectionPath.value))
-  if (stripeIntegrationCollectionPath.value)
-    tasks.push(edgeFirebase.stopSnapshot(stripeIntegrationCollectionPath.value))
   await Promise.allSettled(tasks)
 }
 
@@ -2303,60 +2124,20 @@ const copyCouponPromoCode = async (coupon = {}) => {
   }
 }
 
-const copyMembersStripeWebhookUrl = async () => {
-  const url = String(membersStripeWebhookUrl.value || '').trim()
-  if (!url) {
-    edgeFirebase?.toast?.error?.('Add a site domain to generate the webhook URL.')
-    return
-  }
-  try {
-    if (globalThis?.navigator?.clipboard?.writeText) {
-      await globalThis.navigator.clipboard.writeText(url)
-    }
-    else {
-      const textarea = document.createElement('textarea')
-      textarea.value = url
-      textarea.setAttribute('readonly', '')
-      textarea.style.position = 'absolute'
-      textarea.style.left = '-9999px'
-      document.body.appendChild(textarea)
-      textarea.select()
-      document.execCommand('copy')
-      document.body.removeChild(textarea)
-    }
-    edgeFirebase?.toast?.success?.('Webhook URL copied.')
-  }
-  catch (error) {
-    edgeFirebase?.toast?.error?.(String(error?.message || 'Unable to copy webhook URL.'))
-  }
-}
-
 watch(() => props.canManage, async (allowed) => {
   if (allowed) {
     await startSnapshots()
     await loadInitialMembers()
     return
   }
-  state.stripeSettingsTouched = false
-  state.stripeSettingsOpen = true
   state.selectedRuleId = ''
   state.selectedMemberId = ''
   await stopSnapshots()
 }, { immediate: true })
 
-watch(() => props.siteId, () => {
-  state.stripeSettingsTouched = false
-  state.stripeSettingsOpen = !isStripeIntegrationConfigured(currentStripeIntegration.value)
-}, { immediate: true })
-
 watch(() => props.siteDoc?.restrictedContent, (_nextValue, previousValue) => {
   if (previousValue === undefined || !settingsDirty.value)
     syncSettingsFromSiteDoc()
-}, { immediate: true, deep: true })
-
-watch(currentStripeIntegration, (_nextValue, previousValue) => {
-  if (previousValue === undefined || !stripeDirty.value || isStripeIntegrationEmpty(state.stripeIntegration))
-    syncStripeIntegrationFromDoc()
 }, { immediate: true, deep: true })
 
 watch(currentRules, (items) => {
@@ -2369,10 +2150,6 @@ watch(pagesCollectionPath, async (nextPath, previousPath) => {
 })
 
 watch(postsCollectionPath, async (nextPath, previousPath) => {
-  await restartSnapshotForPath(nextPath, previousPath)
-})
-
-watch(stripeIntegrationCollectionPath, async (nextPath, previousPath) => {
   await restartSnapshotForPath(nextPath, previousPath)
 })
 
@@ -2931,136 +2708,12 @@ onBeforeUnmount(async () => {
         </TabsList>
 
         <TabsContent value="rules" class="mt-4 min-h-0 flex flex-1 flex-col overflow-hidden">
-          <edge-shad-form
-            :initial-values="{
-              'restricted-content-stripe-publishable-key': state.stripeIntegration.publishableKey,
-              'restricted-content-stripe-secret-key': state.stripeIntegration.secretKey,
-              'restricted-content-stripe-webhook-secret': state.stripeIntegration.webhookSecret,
-            }"
-          >
-            <Card class="mb-4 shrink-0 border border-border/60 bg-card">
-              <CardContent class="space-y-3 p-3">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <div class="text-sm font-semibold text-foreground">
-                      Stripe Settings
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <edge-shad-button
-                      variant="outline"
-                      :disabled="state.stripeSaving || state.stripeCatalogLoading"
-                      @click="openStripeCatalogImportDialog"
-                    >
-                      Import from Stripe
-                    </edge-shad-button>
-                    <edge-shad-button
-                      variant="outline"
-                      :disabled="!stripeDirty || state.stripeSaving"
-                      @click="resetStripeIntegration"
-                    >
-                      Reset Stripe
-                    </edge-shad-button>
-                    <edge-shad-button
-                      class="bg-slate-800 text-white hover:bg-slate-700"
-                      :disabled="!stripeDirty || state.stripeSaving"
-                      @click="saveStripeIntegration"
-                    >
-                      Save Stripe
-                    </edge-shad-button>
-                    <edge-shad-button
-                      variant="ghost"
-                      class="h-8 gap-1 px-2 text-xs"
-                      @click="toggleStripeSettingsOpen"
-                    >
-                      <ChevronDown class="h-4 w-4 transition-transform" :class="state.stripeSettingsOpen ? '' : '-rotate-90'" />
-                      {{ state.stripeSettingsOpen ? 'Collapse' : 'Expand' }}
-                    </edge-shad-button>
-                  </div>
-                </div>
-                <div v-if="state.stripeSettingsOpen" class="grid gap-3 lg:grid-cols-3">
-                  <edge-shad-input
-                    v-model="state.stripeIntegration.publishableKey"
-                    name="restricted-content-stripe-publishable-key"
-                    label="Stripe Publishable Key"
-                    placeholder="pk_live_..."
-                    :input-attrs="{
-                      autocomplete: 'off',
-                      autocapitalize: 'none',
-                      autocorrect: 'off',
-                      spellcheck: 'false',
-                      'data-lpignore': 'true',
-                      'data-1p-ignore': 'true',
-                    }"
-                  />
-                  <edge-shad-input
-                    v-model="state.stripeIntegration.secretKey"
-                    name="restricted-content-stripe-secret-key"
-                    type="password"
-                    label="Stripe Secret Key"
-                    placeholder="sk_live_..."
-                    :input-attrs="{
-                      autocomplete: 'new-password',
-                      autocapitalize: 'none',
-                      autocorrect: 'off',
-                      spellcheck: 'false',
-                      'data-lpignore': 'true',
-                      'data-1p-ignore': 'true',
-                    }"
-                  />
-                  <edge-shad-input
-                    v-model="state.stripeIntegration.webhookSecret"
-                    name="restricted-content-stripe-webhook-secret"
-                    type="password"
-                    label="Stripe Webhook Secret"
-                    placeholder="whsec_..."
-                    :input-attrs="{
-                      autocomplete: 'new-password',
-                      autocapitalize: 'none',
-                      autocorrect: 'off',
-                      spellcheck: 'false',
-                      'data-lpignore': 'true',
-                      'data-1p-ignore': 'true',
-                    }"
-                  />
-                </div>
-                <div v-if="state.stripeSettingsOpen" class="rounded-lg border border-border/60 bg-background/60 p-3">
-                  <div class="text-xs font-semibold text-foreground">
-                    Members Stripe Webhook URL
-                  </div>
-                  <div class="mt-2 flex items-center gap-2">
-                    <code class="min-w-0 flex-1 truncate rounded border border-border/60 bg-muted/30 px-2 py-1 text-[11px] text-foreground">
-                      {{ membersStripeWebhookUrl || 'Add a site domain to generate this URL.' }}
-                    </code>
-                    <edge-shad-button
-                      type="button"
-                      variant="outline"
-                      class="h-7 px-2 text-xs"
-                      :disabled="!membersStripeWebhookUrl"
-                      @click="copyMembersStripeWebhookUrl"
-                    >
-                      Copy
-                    </edge-shad-button>
-                  </div>
-                </div>
-                <div v-if="state.stripeSettingsOpen" class="rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 text-xs text-muted-foreground">
-                  <div class="font-semibold text-foreground">
-                    Webhook setup help
-                  </div>
-                  <div class="mt-1">
-                    Do not send all events. Enable only:
-                  </div>
-                  <div class="mt-1">
-                    <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>, <code>checkout.session.async_payment_failed</code>, <code>customer.subscription.updated</code>, and <code>customer.subscription.deleted</code>.
-                  </div>
-                </div>
-                <div v-else class="rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                  {{ isStripeIntegrationConfigured(state.stripeIntegration) ? 'Stripe is configured.' : 'Stripe setup is incomplete. Expand to finish setup.' }}
-                </div>
-              </CardContent>
-            </Card>
-          </edge-shad-form>
-
+          <edge-cms-restricted-stripe-connection
+            v-if="props.canManage"
+            :site-id="props.siteId"
+            :catalog-loading="state.stripeCatalogLoading"
+            @import-catalog="openStripeCatalogImportDialog"
+          />
           <div class="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[340px_minmax(0,1fr)]">
             <Card class="min-h-0 h-full border border-border/60 bg-card flex flex-col overflow-hidden">
               <CardHeader class="shrink-0 space-y-1.5 pb-2">

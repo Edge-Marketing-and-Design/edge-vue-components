@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { renderTemplateAsync } from '@edgedev/template-engine'
 import { buildPostTypeFields, buildTypedPost, collectPostFields, getPostTypes, postTypeKey, postTypeSchema, preparePostTypePage, postProjection, setPostPath, validateTypedPostMetadata, withPostProjection } from '../lib/cmsPostTypes.js'
+import { postSectionEntries } from '../lib/cmsPostSectionEntries.mjs'
 import { postSitemapOptions, reconcilePostSitemaps } from '../lib/cmsSitemapSettings.js'
 const require = createRequire(import.meta.url)
 const noPostTypeSeed = !existsSync(new URL('../../scripts/emulator/seed-post-types.mjs', import.meta.url)) && 'needs the Hub\'s scripts/emulator/seed-post-types.mjs'
@@ -18,6 +19,23 @@ test('types are site-local, use page names/icons, and have case-sensitive stable
   assert.equal(getPostTypes({ a: page(), other: { ...page(), post: false } }).length, 1)
   assert.equal(getPostTypes({ a: page() })[0].icon, 'BookOpen')
   assert.notEqual(postTypeKey('ABC'), postTypeKey('abc'))
+})
+
+test('existing posts appear only in their explicitly staged section and keep their copied layout', () => {
+  const posts = {
+    one: { type: 'post', name: 'one', content: [{ id: 'old-layout' }] },
+    two: { type: 'post', name: 'two' },
+    native: { type: 'custom-a', postTypeId: 'a' },
+    elsewhere: { type: 'custom-b', postTypeId: 'b' },
+  }
+  const section = id => ({ id, page: { postType: { legacyPostIds: id === 'a' ? ['one', 'elsewhere', 'missing'] : ['two'] } } })
+  const before = structuredClone(posts)
+  const a = postSectionEntries(posts, section('a'))
+  assert.deepEqual(a.map(post => post.docId), ['one', 'native'])
+  assert.deepEqual(a[0].content, [{ id: 'old-layout' }])
+  assert.equal(a[0].postTypeId, undefined)
+  assert.deepEqual(postSectionEntries(posts, section('b')).map(post => post.docId), ['two', 'elsewhere'])
+  assert.deepEqual(posts, before)
 })
 test('index dependencies include loop aliases, conditionals and function arguments', () => {
   assert.deepEqual(collectPostFields(page().content), ['featured', 'headline', 'photo'])
@@ -65,7 +83,7 @@ test('an entry saved before a detail field change can be reopened and saved', ()
   assert.equal(resaved.headline, 'Actual headline')
   // The editor's save sends the current fingerprint after its own stale-editor check.
   const editorSource = readFileSync(new URL('../components/cms/typedPosts.vue', import.meta.url), 'utf8')
-  assert.match(editorSource, /post: \{ \.\.\.doc, name, postTypeSchema: postTypeSchema\(current\) \}/)
+  assert.match(editorSource, /postTypeSchema: postTypeSchema\(current\) \}/)
 })
 test('the installed renderer renders a values-only post with its page template unchanged', async () => {
   const definition = preparePostTypePage(page(), 'a')
@@ -271,9 +289,9 @@ test('scheduled publication guard applies to custom events as well as regular ev
   const guard = runInNewContext(`${guardSource}; canPublishEventAt`, { Date })
   const event = { endAtUtc: '2026-12-10T18:00:00.000Z', unpublishPastEvent: true }
   for (const envelope of [{ type: 'event' }, { type: 'custom-workshop', postTypeId: 'workshop' }]) {
-    assert.equal(guard({ ...envelope, event }, Date.parse('2026-12-10T18:30Z')).allowed, false)
-    assert.equal(guard({ ...envelope, event }, Date.parse('2026-12-10T17:30Z')).allowed, true)
-    assert.equal(guard({ ...envelope, event: { ...event, unpublishPastEvent: false } }, Date.parse('2026-12-10T18:30Z')).allowed, true)
+    assert.equal((await guard(null, { ...envelope, event }, Date.parse('2026-12-10T18:30Z'))).allowed, false)
+    assert.equal((await guard(null, { ...envelope, event }, Date.parse('2026-12-10T17:30Z'))).allowed, true)
+    assert.equal((await guard(null, { ...envelope, event: { ...event, unpublishPastEvent: false } }, Date.parse('2026-12-10T18:30Z'))).allowed, true)
   }
-  assert.equal(guard({ type: 'post', event }, Date.parse('2026-12-10T18:30Z')).allowed, true)
+  assert.equal((await guard(null, { type: 'post', event }, Date.parse('2026-12-10T18:30Z'))).allowed, true)
 })

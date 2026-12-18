@@ -1,6 +1,6 @@
 <script setup>
 import { computed, defineProps, inject, nextTick, onBeforeMount, reactive, watch } from 'vue'
-import { Loader2, Save } from 'lucide-vue-next'
+import { ChevronRight, Loader2, Mail, Plug, Save, Settings2 } from 'lucide-vue-next'
 import CardContent from '~/components/ui/card/CardContent.vue'
 
 import { useToast } from '@/components/ui/toast/use-toast'
@@ -66,6 +66,8 @@ const emit = defineEmits(['close'])
 const { toast } = useToast()
 
 const edgeFirebase = inject('edgeFirebase')
+const route = useRoute()
+const router = useRouter()
 
 const state = reactive({
   data: {},
@@ -77,7 +79,7 @@ const state = reactive({
   snackColor: 'success',
   loading: false,
   activeSectionKey: '',
-  activeSettingsTab: 'general',
+  settingsPage: 'general',
 })
 
 const normalizedOrgFields = computed(() => {
@@ -172,6 +174,50 @@ const sectionTabGridClass = computed(() => {
 const targetOrganizationId = computed(() =>
   String(props.organizationId || edgeGlobal.edgeState.currentOrganization || '').trim(),
 )
+const canManageIntegrations = computed(() => {
+  const orgPath = `organizations-${targetOrganizationId.value}`
+  return Object.values(edgeFirebase.user?.roles || {}).some(role =>
+    String(role?.role || '').toLowerCase() === 'admin'
+    && ['-', orgPath, `organizations-${orgPath}`].includes(role.collectionPath),
+  )
+})
+const settingsSections = computed(() => [
+  { id: 'general', label: 'General', icon: Settings2 },
+  { id: 'emailTemplates', label: 'Email Templates', icon: Mail },
+  ...(canManageIntegrations.value ? [{ id: 'integrations', label: 'Integrations', icon: Plug }] : []),
+])
+const activeSettingsSection = computed(() => state.settingsPage === 'payments' ? 'integrations' : state.settingsPage)
+
+const openSettingsPage = (page) => {
+  if (page === state.settingsPage)
+    return
+  if (props.showClose) {
+    state.settingsPage = page
+    return
+  }
+  const query = { ...route.query }
+  delete query.tab
+  delete query.section
+  if (page === 'payments' || page === 'integrations')
+    query.tab = 'integrations'
+  else if (page === 'emailTemplates')
+    query.tab = 'emailTemplates'
+  if (page === 'payments')
+    query.section = 'payments'
+  router.push({ query, hash: route.hash })
+}
+
+watch([canManageIntegrations, () => route.query.tab, () => route.query.section], ([allowed, tab, section]) => {
+  if (props.showClose) {
+    if (!allowed && ['integrations', 'payments'].includes(state.settingsPage))
+      state.settingsPage = 'general'
+    return
+  }
+  if (allowed && tab === 'integrations')
+    state.settingsPage = section === 'payments' ? 'payments' : 'integrations'
+  else
+    state.settingsPage = tab === 'emailTemplates' ? 'emailTemplates' : 'general'
+}, { immediate: true })
 const targetOrganizationDocPath = computed(() =>
   targetOrganizationId.value ? `organizations/${targetOrganizationId.value}` : edgeGlobal.edgeState.organizationDocPath,
 )
@@ -180,6 +226,8 @@ const orgSettingsTrackerId = computed(() =>
 )
 
 const onSubmit = async () => {
+  if (state.settingsPage !== 'general')
+    return
   state.loading = true
   state.showSnack = false
   const result = await edgeFirebase.changeDoc('organizations', targetOrganizationId.value, state.data)
@@ -311,6 +359,7 @@ const organizationName = computed(() => String(currentOrgData.value?.name || '')
                   Close
                 </edge-shad-button>
                 <edge-shad-button
+                  v-if="state.settingsPage === 'general'"
                   type="submit"
                   :disabled="state.loading"
                   class="h-10 bg-slate-900 px-4 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300"
@@ -324,17 +373,30 @@ const organizationName = computed(() => String(currentOrgData.value?.name || '')
           </div>
         </div>
       </slot>
-      <CardContent v-if="state.loaded" class="scroll-area min-h-0 w-full flex-1 overflow-y-auto bg-slate-100 p-6 dark:bg-slate-950">
-        <Tabs class="flex min-h-full w-full flex-col" :model-value="state.activeSettingsTab" @update:model-value="state.activeSettingsTab = $event">
-          <TabsList class="mb-4 grid w-full grid-cols-2 border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
-            <TabsTrigger value="general" class="text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
-              General Settings
-            </TabsTrigger>
-            <TabsTrigger value="emailTemplates" class="text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
-              Email Templates
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="general" class="mt-0 min-h-0 flex-1">
+      <CardContent v-if="state.loaded" class="scroll-area min-h-0 w-full flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6 dark:bg-slate-950">
+        <div class="mx-auto grid w-full max-w-7xl items-start gap-5 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
+          <nav aria-label="Organization settings sections" class="hidden md:sticky md:top-0 md:block">
+            <p class="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Settings
+            </p>
+            <button
+              v-for="item in settingsSections"
+              :key="item.id"
+              type="button"
+              :aria-current="activeSettingsSection === item.id ? (state.settingsPage === item.id ? 'page' : 'true') : undefined"
+              class="flex w-full items-center gap-2 rounded-lg border border-transparent px-3 py-2.5 text-left text-sm font-medium text-muted-foreground transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              :class="activeSettingsSection === item.id ? '!border-border bg-card !text-foreground shadow-sm' : ''"
+              @click="openSettingsPage(item.id)"
+            >
+              <component :is="item.icon" class="size-4 shrink-0" aria-hidden="true" />
+              {{ item.label }}
+              <ChevronRight v-if="activeSettingsSection === item.id" class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          </nav>
+          <div class="md:hidden">
+            <edge-shad-select :model-value="activeSettingsSection" :items="settingsSections" item-title="label" item-value="id" label="Settings section" @update:model-value="openSettingsPage" />
+          </div>
+          <section v-if="state.settingsPage === 'general'" class="min-w-0" aria-label="General settings">
             <div class="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <slot
                 name="subscription"
@@ -649,15 +711,22 @@ const organizationName = computed(() => String(currentOrgData.value?.name || '')
                 </div>
               </Alert>
             </div>
-          </TabsContent>
-          <TabsContent value="emailTemplates" class="mt-0 min-h-0 flex-1">
+          </section>
+          <section v-else-if="state.settingsPage === 'emailTemplates'" class="min-w-0" aria-label="Email templates">
             <edge-email-templates
               :organization-id="targetOrganizationId"
               :protected-template-ids="['lead-notification', ...props.protectedEmailTemplateIds]"
               :system-templates="props.systemEmailTemplates"
             />
-          </TabsContent>
-        </Tabs>
+          </section>
+          <edge-organization-payments
+            v-else-if="canManageIntegrations"
+            :organization-id="targetOrganizationId"
+            :overview="state.settingsPage === 'integrations'"
+            @show-payments="openSettingsPage('payments')"
+            @show-integrations="openSettingsPage('integrations')"
+          />
+        </div>
       </CardContent>
     </edge-shad-form>
   </Card>

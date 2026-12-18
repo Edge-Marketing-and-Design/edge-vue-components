@@ -1,5 +1,5 @@
 // Agent media uploads (docs/features/cms/remote-mcp-media-design.md): images
-// an agent adds to an organization's media library, from a public URL the
+// and PDFs an agent adds to an organization's media library, from a public URL the
 // server fetches or a local file the agent PUTs to a one-time upload link
 // (agentMediaUpload, deployed as cmsAgentMediaUpload). Either way the
 // bytes go through the Hub's own upload path: the same file document and
@@ -19,12 +19,16 @@ const net = require('node:net')
 const { admin, db, onRequest, HttpsError, logger, permissionCheck } = require('./config.js')
 
 const MAX_BYTES = 10 * 1024 * 1024
+// PDFs skip Cloudflare Images, so they may be larger (the upload link's
+// request body is capped at 32 MB).
+const MAX_PDF_BYTES = 25 * 1024 * 1024
+const MAX_FETCH_BYTES = Math.max(MAX_BYTES, MAX_PDF_BYTES)
 // Cloudflare Images refuses larger images.
 const MAX_SIDE = 12000
 const MAX_PIXELS = 100 * 1000 * 1000
 const MAX_SOURCES = 10
 const MAX_TAGS = 10
-const DAILY_LIMIT = 200
+const DAILY_LIMIT = 800
 const FETCH_TIMEOUT_MS = 20000
 const FETCH_CONCURRENCY = 3
 const MAX_REDIRECTS = 5
@@ -146,10 +150,10 @@ const checkUrl = (value, { ports = [80, 443], blocked = isBlockedAddress } = {})
   return url
 }
 
-// Fetches a public image URL: follows up to five redirects by hand, checking
+// Fetches a public image or PDF URL: follows up to five redirects by hand, checking
 // every hop, sends no cookies or credentials, and stops reading at the size
 // cap. Resolves { bytes, finalUrl, contentType }.
-const createSourceFetcher = ({ lookup = dns.lookup, blocked = isBlockedAddress, ports = [80, 443], timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_BYTES } = {}) => {
+const createSourceFetcher = ({ lookup = dns.lookup, blocked = isBlockedAddress, ports = [80, 443], timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_FETCH_BYTES } = {}) => {
   const safeLookup = guardedLookup({ lookup, blocked })
   const once = url => new Promise((resolve, reject) => {
     const transport = url.protocol === 'https:' ? https : http
@@ -157,7 +161,7 @@ const createSourceFetcher = ({ lookup = dns.lookup, blocked = isBlockedAddress, 
       method: 'GET',
       lookup: safeLookup,
       agent: false,
-      headers: { 'user-agent': USER_AGENT, 'accept': 'image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5' },
+      headers: { 'user-agent': USER_AGENT, 'accept': 'image/avif,image/webp,image/png,image/jpeg,image/gif,application/pdf,*/*;q=0.5' },
     }, (response) => {
       const status = response.statusCode || 0
       if (status >= 300 && status < 400 && response.headers.location) {
@@ -172,7 +176,7 @@ const createSourceFetcher = ({ lookup = dns.lookup, blocked = isBlockedAddress, 
       }
       if (Number(response.headers['content-length']) > maxBytes) {
         response.destroy()
-        reject(refusal('too-large', `The image is over ${maxBytes / 1024 / 1024} MB.`))
+        reject(refusal('too-large', `The file is over ${maxBytes / 1024 / 1024} MB.`))
         return
       }
       const chunks = []
@@ -181,7 +185,7 @@ const createSourceFetcher = ({ lookup = dns.lookup, blocked = isBlockedAddress, 
         size += chunk.length
         if (size > maxBytes) {
           response.destroy()
-          reject(refusal('too-large', `The image is over ${maxBytes / 1024 / 1024} MB.`))
+          reject(refusal('too-large', `The file is over ${maxBytes / 1024 / 1024} MB.`))
           return
         }
         chunks.push(chunk)
@@ -214,14 +218,20 @@ const createSourceFetcher = ({ lookup = dns.lookup, blocked = isBlockedAddress, 
   }
 }
 
-// ---- Image types ----
+// ---- File types ----
 
 const TYPES = {
   jpeg: { ext: 'jpg', contentType: 'image/jpeg' },
   png: { ext: 'png', contentType: 'image/png' },
   gif: { ext: 'gif', contentType: 'image/gif' },
   webp: { ext: 'webp', contentType: 'image/webp' },
+  pdf: { ext: 'pdf', contentType: 'application/pdf' },
 }
+const ACCEPTED_TYPES = 'Only JPEG, PNG, GIF and WebP images and PDF files are accepted.'
+const SVG_REFUSED = 'SVG is not accepted: it gets no Cloudflare Images variants. Convert it to PNG and upload the PNG.'
+const maxBytesFor = kind => (kind === 'pdf' ? MAX_PDF_BYTES : MAX_BYTES)
+const tooLarge = kind => refusal('too-large', `The ${kind === 'pdf' ? 'PDF' : 'image'} is over ${maxBytesFor(kind) / 1024 / 1024} MB.`)
+const kindOfName = name => (/\.pdf$/i.test(text(name)) ? 'pdf' : 'image')
 
 const jpegSize = (bytes) => {
   let offset = 2
@@ -256,9 +266,10 @@ const webpSize = (bytes) => {
   return { width: 0, height: 0 }
 }
 
-// The image type from the file's own bytes (never the Content-Type header or
-// the extension) and its pixel size, or a refusal. Only the types Edge Media
-// makes Cloudflare Images variants of are accepted.
+// The file type from the file's own bytes (never the Content-Type header or
+// the extension), an image's pixel size, or a refusal. Images are only the
+// types Edge Media makes Cloudflare Images variants of; PDFs are stored as
+// files (R2 URL), the same as a PDF uploaded in the Hub.
 const inspectImage = (bytes) => {
   if (!bytes?.length)
     throw refusal('unsupported-type', 'The file is empty.')
@@ -280,12 +291,20 @@ const inspectImage = (bytes) => {
     kind = 'webp'
     size = webpSize(bytes)
   }
+  // PDF readers accept the header anywhere in the first 1024 bytes.
+  else if (bytes.length > 4 && bytes.toString('latin1', 0, Math.min(bytes.length, 1024)).includes('%PDF-')) {
+    if (bytes.length > MAX_PDF_BYTES)
+      throw tooLarge('pdf')
+    return { kind: 'pdf', ...TYPES.pdf, width: 0, height: 0 }
+  }
   if (!kind) {
     const head = bytes.toString('utf8', 0, Math.min(bytes.length, 1024)).replace(/^\uFEFF/, '').trimStart().toLowerCase()
     if (head.startsWith('<') && head.includes('<svg'))
-      throw refusal('svg-unsupported', 'SVG is not accepted: it gets no Cloudflare Images variants. Convert it to PNG and upload the PNG.')
-    throw refusal('unsupported-type', 'Only JPEG, PNG, GIF and WebP images are accepted.')
+      throw refusal('svg-unsupported', SVG_REFUSED)
+    throw refusal('unsupported-type', ACCEPTED_TYPES)
   }
+  if (bytes.length > MAX_BYTES)
+    throw tooLarge('image')
   if (size.width > MAX_SIDE || size.height > MAX_SIDE || size.width * size.height > MAX_PIXELS)
     throw refusal('too-large', `The image is ${size.width}×${size.height}; Cloudflare Images takes at most ${MAX_SIDE} px a side and ${MAX_PIXELS / 1000000} megapixels.`)
   return { kind, ...TYPES[kind], ...size }
@@ -293,9 +312,10 @@ const inspectImage = (bytes) => {
 
 // A safe file name with the extension of the detected type.
 const fileNameFor = (requested, fallback, ext) => {
+  const stem = ext === 'pdf' ? 'document' : 'image'
   const base = text(requested || fallback).split(/[/\\]/).pop().replace(/\.[a-z0-9]{1,5}$/i, '')
   const safe = base.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100)
-  return `${safe || 'image'}.${ext}`
+  return `${safe || stem}.${ext}`
 }
 
 const nameFromUrl = (value) => {
@@ -315,7 +335,14 @@ const variantsOf = (data) => {
   return Object.fromEntries(variants.map(url => [url.split('/').pop(), url]))
 }
 
+const isPdfDoc = data => text(data?.contentType).toLowerCase() === 'application/pdf'
+  || (!text(data?.contentType) && /\.pdf$/i.test(text(data?.fileName || data?.name)))
+
+const r2UrlOf = data => text(data?.r2URL || data?.r2Url)
+
 const statusOf = (data) => {
+  if (isPdfDoc(data))
+    return (data?.uploadCompletedToR2 && r2UrlOf(data)) ? 'ready' : 'processing'
   if (Object.keys(variantsOf(data)).length)
     return 'ready'
   if (text(data?.edgeMediaImageState?.status).toLowerCase() === 'failed')
@@ -324,16 +351,19 @@ const statusOf = (data) => {
 }
 
 // What an agent places in an image field: the Cloudflare variant URL, only
-// once it exists. The R2 original is never offered (the Hub's picker refuses
-// it too, while variants are pending).
+// once it exists. The R2 original of an image is never offered (the Hub's
+// picker refuses it too, while variants are pending). A PDF's url is its R2
+// URL, as the Hub's picker gives for files.
 const describeFile = (fileId, data = {}) => {
   const variants = variantsOf(data)
   const status = statusOf(data)
+  const pdf = isPdfDoc(data)
   return {
     fileId,
     name: data.name || data.fileName || '',
+    kind: pdf ? 'pdf' : 'image',
     status,
-    url: status === 'ready' ? (variants.public || Object.values(variants)[0]) : null,
+    url: status === 'ready' ? (pdf ? r2UrlOf(data) : (variants.public || Object.values(variants)[0])) : null,
     variants,
     contentType: data.contentType || '',
     tags: Array.isArray(data.meta?.tags) ? data.meta.tags : [],
@@ -348,6 +378,9 @@ const describeFile = (fileId, data = {}) => {
 
 const isImageDoc = data => text(data?.contentType).toLowerCase().startsWith('image/')
   || /\.(jpe?g|png|gif|webp|svg|avif)$/i.test(text(data?.fileName || data?.name))
+
+const MEDIA_KINDS = ['image', 'pdf']
+const kindOfDoc = data => (isPdfDoc(data) ? 'pdf' : (isImageDoc(data) ? 'image' : ''))
 
 // ---- Input ----
 
@@ -368,7 +401,7 @@ const normalizeSources = (value) => {
     if (!source || typeof source !== 'object')
       throw new HttpsError('invalid-argument', 'Each source is { url } or { localFile: { name, size } }.')
     if (source.data || source.base64 || source.bytes)
-      return { refused: { problemCode: 'inline-bytes-unsupported', message: 'Image bytes can\'t be sent in the tool call. Pass a public url, or a localFile to get an upload link.' } }
+      return { refused: { problemCode: 'inline-bytes-unsupported', message: 'File bytes can\'t be sent in the tool call. Pass a public url, or a localFile to get an upload link.' } }
     if (source.url && source.localFile)
       throw new HttpsError('invalid-argument', 'A source is either a url or a localFile, not both.')
     if (source.localFile) {
@@ -546,7 +579,7 @@ const createAgentMedia = ({
     }
   }
 
-  // One fetched or PUT image through deduplication by hash and the ingest.
+  // One fetched or PUT file through deduplication by hash and the ingest.
   const store = async ({ orgId, uid, bytes, requestedName, fallbackName, tags, site, provenance }) => {
     const image = inspectImage(bytes)
     const existing = await findExisting(orgId, 'sha256', sha256(bytes), { tags, site })
@@ -554,18 +587,18 @@ const createAgentMedia = ({
       return existing
     const name = fileNameFor(requestedName, fallbackName, image.ext)
     const fileId = await ingest({ orgId, uid, bytes, image, name, tags, site, provenance })
-    return { fileId, name, status: 'processing', url: null, variants: {}, tags, cmssite: [site], width: image.width || null, height: image.height || null, deduplicated: false }
+    return { fileId, name, kind: image.kind === 'pdf' ? 'pdf' : 'image', status: 'processing', url: null, variants: {}, tags, cmssite: [site], width: image.width || null, height: image.height || null, deduplicated: false }
   }
 
   // A one-time link the agent PUTs a local file to (agentMediaUpload).
   const issueUploadLink = async ({ orgId, uid, caller, source, tags, site }) => {
     const { name, size } = source.localFile
     if (/\.svgz?$/i.test(name))
-      throw refusal('svg-unsupported', 'SVG is not accepted: it gets no Cloudflare Images variants. Convert it to PNG and upload the PNG.')
-    if (!/\.(jpe?g|png|gif|webp)$/i.test(name))
-      throw refusal('unsupported-type', 'Only JPEG, PNG, GIF and WebP images are accepted.')
-    if (size !== null && size > MAX_BYTES)
-      throw refusal('too-large', `The image is over ${MAX_BYTES / 1024 / 1024} MB.`)
+      throw refusal('svg-unsupported', SVG_REFUSED)
+    if (!/\.(jpe?g|png|gif|webp|pdf)$/i.test(name))
+      throw refusal('unsupported-type', ACCEPTED_TYPES)
+    if (size !== null && size > maxBytesFor(kindOfName(name)))
+      throw tooLarge(kindOfName(name))
     const id = [...randomBytes(20)].map(byte => ALPHANUMERIC[byte % ALPHANUMERIC.length]).join('')
     const secret = randomBytes(32).toString('base64url')
     const expiresAt = new Date(now() + UPLOAD_LINK_MS).toISOString()
@@ -677,7 +710,7 @@ const createAgentMedia = ({
     await record({ orgId, uid, caller, sources: sources.map(source => source.url || (source.localFile && `local:${source.localFile.name}`) || 'inline'), tags, site, entries })
     return {
       files: entries,
-      ...(entries.some(entry => entry.status === 'processing') ? { next: 'Some images are still processing. Call cms_find_media with their fileIds until status is "ready", then use url (or variants[the field\'s variant]).' } : {}),
+      ...(entries.some(entry => entry.status === 'processing') ? { next: 'Some files are still processing. Call cms_find_media with their fileIds until status is "ready", then use url (or variants[the field\'s variant]).' } : {}),
       ...(entries.some(entry => entry.status === 'awaiting-upload') ? { uploadNext: 'PUT each local file to its upload.url with its upload.headers (upload.curl), then wait for "ready" with cms_find_media.' } : {}),
     }
   }
@@ -715,8 +748,10 @@ const createAgentMedia = ({
     try {
       if (!bytes?.length)
         throw refusal('unsupported-type', 'The upload was empty: send the file as the request body.')
-      if (bytes.length > MAX_BYTES)
-        throw refusal('too-large', `The image is over ${MAX_BYTES / 1024 / 1024} MB.`)
+      if (bytes.length > MAX_FETCH_BYTES)
+        throw tooLarge(kindOfName(link.localFile))
+      // Refuse a wrong type or size before it counts against the day.
+      inspectImage(bytes)
       if (!await reserve(orgId, 1))
         throw refusal('daily-limit', `This organization has reached its ${DAILY_LIMIT} agent uploads for today.`)
       Object.assign(entry, await store({
@@ -742,7 +777,8 @@ const createAgentMedia = ({
   }
 
   // POST action media-find: { fileIds? | sourceUrl? | query?, tags?,
-  // siteId?, limit?, startAfter? }. Image media only, newest first.
+  // kind?, siteId?, limit?, startAfter? }. Images and PDFs only, newest
+  // first.
   const find = async ({ uid, orgId, body }) => {
     if (!await canDo(uid, 'read', `organizations/${orgId}/files`))
       throw new HttpsError('permission-denied', 'Not allowed to read media in this organization.')
@@ -775,9 +811,12 @@ const createAgentMedia = ({
     const query = text(body.query).toLowerCase()
     const tags = Array.isArray(body.tags) ? body.tags.map(tag => text(tag).toLowerCase()).filter(Boolean) : []
     const site = text(body.siteId)
+    const kind = text(body.kind).toLowerCase()
+    if (kind && !MEDIA_KINDS.includes(kind))
+      throw new HttpsError('invalid-argument', `kind must be ${MEDIA_KINDS.map(item => `"${item}"`).join(' or ')}.`)
     const matches = docs
       .map(doc => ({ id: doc.id, data: doc.data() || {} }))
-      .filter(({ data }) => isImageDoc(data))
+      .filter(({ data }) => (kind ? kindOfDoc(data) === kind : Boolean(kindOfDoc(data))))
       .filter(({ data }) => !query || `${data.name || ''} ${data.fileName || ''}`.toLowerCase().includes(query))
       .filter(({ data }) => !tags.length || (Array.isArray(data.meta?.tags) && data.meta.tags.some(tag => tags.includes(text(tag).toLowerCase()))))
       .filter(({ data }) => !site || (Array.isArray(data.meta?.cmssite) && (data.meta.cmssite.includes(site) || data.meta.cmssite.includes('all'))))
@@ -798,10 +837,10 @@ const createAgentMedia = ({
 const agentMedia = createAgentMedia()
 
 // PUT <one-time upload link> with Authorization: Bearer cmsmu.… and the
-// image as the body. Answers like cms_upload_media for that one file.
+// image or PDF as the body. Answers like cms_upload_media for that one file.
 const serveUpload = async (req, res, media = agentMedia) => {
   if (req.method !== 'PUT' && req.method !== 'POST') {
-    res.status(405).set('Allow', 'PUT').json({ ok: false, code: 'method-not-allowed', message: 'PUT the image file as the request body.' })
+    res.status(405).set('Allow', 'PUT').json({ ok: false, code: 'method-not-allowed', message: 'PUT the image or PDF file as the request body.' })
     return
   }
   try {
@@ -830,4 +869,4 @@ exports.checkUrl = checkUrl
 exports.inspectImage = inspectImage
 exports.describeFile = describeFile
 exports.defaultUploadUrl = defaultUploadUrl
-exports.MEDIA_LIMITS = { MAX_BYTES, MAX_SOURCES, DAILY_LIMIT, MAX_SIDE, MAX_PIXELS }
+exports.MEDIA_LIMITS = { MAX_BYTES, MAX_PDF_BYTES, MAX_SOURCES, DAILY_LIMIT, MAX_SIDE, MAX_PIXELS }

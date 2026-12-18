@@ -1,5 +1,6 @@
 <script setup>
-import { defineProps, inject, onBeforeMount, watch } from 'vue'
+import { defineProps, inject, watch } from 'vue'
+import { selectStartupOrganization } from '../composables/organizationStartup.mjs'
 const props = defineProps({
   type: {
     type: String,
@@ -57,67 +58,67 @@ const effectiveRegistrationCode = computed(() =>
   effectiveSingleOrganization.value ? '' : (props.registrationCode || config.public.registrationCode || ''),
 )
 
-let activeLoginKey = ''
-let completedLoginKey = ''
-let activeLoginPromise = null
+const organizationStartupStatus = useState('organizationStartupStatus', () => 'loading')
+const organizationStartupRetry = useState('organizationStartupRetry', () => 0)
 
 const getLoginKey = () => {
   const rolesKey = (edgeFirebase.user?.roles || [])
     .map(role => `${role.collectionPath || ''}:${role.role || ''}`)
+    .sort()
     .join('|')
   return [
     edgeFirebase.user?.loggedIn === true ? '1' : '0',
     edgeFirebase.user?.uid || '',
     rolesKey,
-    edgeGlobal.edgeState.currentOrganization || '',
+    organizationStartupRetry.value,
   ].join('::')
 }
 
-const doLogin = async () => {
-  const loginKey = getLoginKey()
-  if (completedLoginKey === loginKey)
+watch(getLoginKey, async (loginKey, _previous, onCleanup) => {
+  let active = true
+  onCleanup(() => {
+    active = false
+  })
+  edgeGlobal.edgeState.user = edgeFirebase.user
+  emit('update:auth', edgeFirebase.user)
+  organizationStartupStatus.value = 'loading'
+  if (!edgeFirebase.user.loggedIn || edgeGlobal.edgeState.organizationSigningOut)
     return
-  if (activeLoginPromise && activeLoginKey === loginKey)
-    return activeLoginPromise
 
-  activeLoginKey = loginKey
-  activeLoginPromise = (async () => {
-    edgeGlobal.edgeState.user = edgeFirebase.user
-    emit('update:auth', edgeFirebase.user)
-    if (edgeFirebase.user.loggedIn) {
-      await edgeGlobal.getOrganizations(edgeFirebase)
-      const storedOrganization = localStorage.getItem('organizationID')
-      if (storedOrganization && edgeGlobal.edgeState.organizations.some(org => org.docId === storedOrganization)) {
-        await edgeGlobal.setOrganization(storedOrganization, edgeFirebase)
-      }
-      else if (edgeGlobal.edgeState.currentOrganization) {
-        await edgeGlobal.setOrganization(edgeGlobal.edgeState.currentOrganization, edgeFirebase)
-      }
-      else if (edgeGlobal.edgeState.organizations.length > 0) {
-        await edgeGlobal.setOrganization(edgeGlobal.edgeState.organizations[0].docId, edgeFirebase)
-      }
-    }
-    completedLoginKey = loginKey
-  })()
-
+  const currentId = edgeGlobal.edgeState.currentOrganization
+  const stillCurrent = () => active && getLoginKey() === loginKey
+    && !edgeGlobal.edgeState.organizationSigningOut && edgeGlobal.edgeState.currentOrganization === currentId
+  let storedId = ''
   try {
-    await activeLoginPromise
+    storedId = localStorage.getItem('organizationID') || ''
   }
-  finally {
-    if (activeLoginKey === loginKey)
-      activeLoginPromise = null
+  catch {
+    // Continue without a saved organization.
   }
-}
-onBeforeMount(() => {
-  doLogin()
-})
-watch(() => [
-  edgeFirebase.user?.loggedIn,
-  edgeFirebase.user?.uid,
-  edgeFirebase.user?.roles?.length,
-], async () => {
-  doLogin()
-})
+  const result = await selectStartupOrganization({
+    currentId,
+    storedId,
+    singleOrg: effectiveSingleOrganization.value,
+    roles: edgeFirebase.user.roles,
+    stillCurrent,
+    loadOrganization: async (id) => {
+      const response = await edgeFirebase.startDocumentSnapshot('organizations', id)
+      return response?.success ? edgeFirebase.data[`organizations/${id}`] : null
+    },
+  })
+  if (!stillCurrent())
+    return
+  organizationStartupStatus.value = result.status
+  if (result.id) {
+    const selecting = edgeGlobal.setOrganization(result.id, edgeFirebase)
+    edgeGlobal.getOrganizations(edgeFirebase).catch(error => console.warn('Could not load organizations', error))
+    await selecting
+  }
+  else if (currentId) {
+    edgeGlobal.edgeState.organizationDocPath = ''
+    edgeGlobal.edgeState.currentOrganization = ''
+  }
+}, { immediate: true })
 </script>
 
 <template>

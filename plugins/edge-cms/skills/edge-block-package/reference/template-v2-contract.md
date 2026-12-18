@@ -147,7 +147,7 @@ default. The blocks contract ("Input types") is the full reference.
 - A background video covers its nearest positioned ancestor. Render it
   inside an element with `relative` (or another positioning class), and give
   content that sits on top its own `relative` and a `z-` class.
-- Agents can't upload or choose videos: `cms_upload_media` takes images only,
+- Agents can't upload or choose videos: `cms_upload_media` takes images and PDFs only,
   and a value must be a processed Cloudflare Stream iframe from the Hub's
   picker. Leave the value empty, and list each video for a person to pick in
   the Hub (field, block, page, the source video). Never put a YouTube, Vimeo,

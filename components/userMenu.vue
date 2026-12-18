@@ -1,5 +1,6 @@
 <script setup>
 import { Building2, Check, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Group, Loader2, LogOut, Repeat2, Search, Settings, Settings2, User, Users } from 'lucide-vue-next'
+import { hasRootOrganizationAccess, isOrganizationDocument } from '../composables/organizationStartup.mjs'
 import { cn } from '@/lib/utils'
 const props = defineProps({
   title: {
@@ -15,6 +16,10 @@ const props = defineProps({
     default: '',
   },
   singleOrg: {
+    type: Boolean,
+    default: false,
+  },
+  organizationOnly: {
     type: Boolean,
     default: false,
   },
@@ -44,9 +49,11 @@ const orgPicker = reactive({
   appliedNameSearch: '',
   loading: false,
   staticSearch: null,
+  searchError: '',
+  switchError: '',
 })
 const roles = computed(() => edgeFirebase?.user?.roles || [])
-const hasRootOrgAccess = computed(() => roles.value.some(role => String(role?.collectionPath || '').trim() === '-'))
+const hasRootOrgAccess = computed(() => hasRootOrganizationAccess(roles.value))
 const normalOrganizations = computed(() => edgeGlobal.edgeState.organizations || [])
 const filterOrganizationsByName = (items, searchValue = orgPicker.nameSearch) => {
   const filter = String(searchValue || '').trim().toLowerCase()
@@ -55,15 +62,31 @@ const filterOrganizationsByName = (items, searchValue = orgPicker.nameSearch) =>
   return items.filter(org => String(org?.name || '').toLowerCase().includes(filter))
 }
 const staticOrganizations = computed(() => filterOrganizationsByName(Object.values(orgPicker.staticSearch?.results?.data || {}), orgPicker.currentPageNameFilter))
-const visibleOrganizations = computed(() => hasRootOrgAccess.value ? staticOrganizations.value : filterOrganizationsByName(normalOrganizations.value))
-const currentOrg = computed(() =>
-  normalOrganizations.value.find(org => org.docId === edgeGlobal.edgeState.currentOrganization)
-  || Object.values(orgPicker.staticSearch?.results?.data || {}).find(org => org.docId === edgeGlobal.edgeState.currentOrganization),
-)
-const currentOrgName = computed(() => currentOrg.value?.name || 'Organization')
+const visibleOrganizations = computed(() => {
+  const organizations = hasRootOrgAccess.value ? staticOrganizations.value : filterOrganizationsByName(normalOrganizations.value)
+  if (!props.organizationOnly)
+    return organizations
+  return [
+    ...organizations.filter(org => org.docId === edgeGlobal.edgeState.currentOrganization),
+    ...organizations.filter(org => org.docId !== edgeGlobal.edgeState.currentOrganization),
+  ]
+})
+const currentOrg = computed(() => {
+  const id = edgeGlobal.edgeState.currentOrganization
+  const cached = edgeFirebase.data?.[`organizations/${id}`]
+  return isOrganizationDocument(cached, id)
+    ? cached
+    : (normalOrganizations.value.find(org => org.docId === id)
+      || Object.values(orgPicker.staticSearch?.results?.data || {}).find(org => org.docId === id))
+})
+const currentOrgName = computed(() => currentOrg.value?.name
+  || ((edgeGlobal.edgeState.currentOrganization || !props.organizationOnly) ? 'Organization' : 'Select organization'))
 const hasMultipleOrgs = computed(() => hasRootOrgAccess.value || normalOrganizations.value.length > 1)
+const showOrgTrigger = computed(() => !effectiveSingleOrg.value
+  && (hasMultipleOrgs.value || (!edgeGlobal.edgeState.currentOrganization && normalOrganizations.value.length > 0)))
 const orgDialogOpen = ref(false)
 const switchingOrgId = ref('')
+const orgTrigger = ref(null)
 const route = useRoute()
 const router = useRouter()
 
@@ -77,6 +100,7 @@ const loadStaticOrganizations = async () => {
     return
 
   orgPicker.loading = true
+  orgPicker.searchError = ''
   orgPicker.appliedNameSearch = String(orgPicker.nameSearch || '').trim()
   try {
     const search = new edgeFirebase.SearchStaticData()
@@ -88,6 +112,9 @@ const loadStaticOrganizations = async () => {
       : []
     await search.getData('organizations', query, [{ field: 'name', direction: 'asc' }], 100)
     orgPicker.staticSearch = search
+  }
+  catch {
+    orgPicker.searchError = 'Could not load organizations. Try searching again.'
   }
   finally {
     orgPicker.loading = false
@@ -121,7 +148,7 @@ const prevStaticPage = async () => {
 const focusOrgPickerSearch = async () => {
   await nextTick()
   const focusInput = () => {
-    const inputId = hasRootOrgAccess.value
+    const inputId = (hasRootOrgAccess.value && !props.organizationOnly)
       ? 'organizationSwitcherCurrentPageNameFilter'
       : 'organizationSwitcherNameSearch'
     document.getElementById(inputId)?.focus()
@@ -131,19 +158,19 @@ const focusOrgPickerSearch = async () => {
 }
 
 const openOrgDialog = async () => {
-  if (effectiveSingleOrg.value)
+  if (!showOrgTrigger.value)
     return
-  if (hasMultipleOrgs.value) {
-    orgDialogOpen.value = true
-    await focusOrgPickerSearch()
-    if (hasRootOrgAccess.value && !orgPicker.staticSearch)
-      await loadStaticOrganizations()
-  }
+  orgPicker.switchError = ''
+  orgDialogOpen.value = true
+  if (hasRootOrgAccess.value && !orgPicker.staticSearch)
+    await loadStaticOrganizations()
 }
 
 watch(orgDialogOpen, async (isOpen) => {
   if (isOpen)
     await focusOrgPickerSearch()
+  else if (props.organizationOnly)
+    await nextTick(() => orgTrigger.value?.focus())
 })
 
 const selectOrg = async (orgId) => {
@@ -156,12 +183,27 @@ const selectOrg = async (orgId) => {
   }
 
   switchingOrgId.value = orgId
+  orgPicker.switchError = ''
   try {
-    const preLoginRoute = useState('preLoginRoute')
-    preLoginRoute.value = '/app'
+    const uid = edgeFirebase.user.uid
+    const doc = edgeFirebase.data?.[`organizations/${orgId}`]
+    if (!isOrganizationDocument(doc, orgId)) {
+      const response = await edgeFirebase.startDocumentSnapshot('organizations', orgId)
+      if (!response?.success)
+        throw new Error('Organization unavailable')
+    }
+    if (!edgeFirebase.user.loggedIn || edgeFirebase.user.uid !== uid || edgeGlobal.edgeState.organizationSigningOut)
+      return
+    const alreadyInOrg = !!edgeGlobal.edgeState.currentOrganization
+    if (alreadyInOrg)
+      useState('preLoginRoute').value = '/app'
     await edgeGlobal.setOrganization(orgId, edgeFirebase)
     orgDialogOpen.value = false
-    await router.push('/app/dashboard')
+    if (alreadyInOrg)
+      await router.push('/app/dashboard')
+  }
+  catch {
+    orgPicker.switchError = 'Could not open that organization. Try again or choose another.'
   }
   finally {
     switchingOrgId.value = ''
@@ -184,7 +226,31 @@ const firstPart = computed(() => {
 </script>
 
 <template>
-  <DropdownMenu>
+  <div v-if="props.organizationOnly" class="min-w-0 max-w-[min(50vw,20rem)]">
+    <button
+      v-if="showOrgTrigger"
+      ref="orgTrigger"
+      type="button"
+      class="flex w-full min-w-0 items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3 text-left shadow-sm transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-haspopup="dialog"
+      :aria-expanded="orgDialogOpen"
+      @click="openOrgDialog"
+    >
+      <span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+        <Building2 class="size-4" aria-hidden="true" />
+      </span>
+      <span class="min-w-0">
+        <span class="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Organization</span>
+        <span class="block truncate text-xs font-semibold sm:text-sm">{{ currentOrgName }}</span>
+      </span>
+      <ChevronsUpDown class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
+    <div v-else-if="edgeGlobal.edgeState.currentOrganization" class="flex min-w-0 items-center gap-2 px-2 py-1">
+      <Building2 class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span class="truncate text-sm font-semibold">{{ currentOrgName }}</span>
+    </div>
+  </div>
+  <DropdownMenu v-else>
     <DropdownMenuTrigger v-bind="$attrs" class="flex flex-col items-center" as-child>
       <slot name="trigger">
         <Button size="icon" :class="cn('rounded-full', props.buttonClass)">
@@ -286,7 +352,12 @@ const firstPart = computed(() => {
   </DropdownMenu>
 
   <edge-shad-dialog v-model="orgDialogOpen">
-    <DialogContent class="left-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-slate-100 p-0 shadow-none sm:rounded-none dark:bg-slate-950">
+    <DialogContent
+      class="flex flex-col gap-0 overflow-hidden bg-slate-100 p-0 dark:bg-slate-950"
+      :class="props.organizationOnly
+        ? 'w-[calc(100%-1.5rem)] max-w-lg max-h-[min(36rem,calc(100dvh-2rem))] rounded-xl'
+        : 'left-0 top-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0 shadow-none sm:rounded-none'"
+    >
       <div class="shrink-0 border-b border-slate-200 bg-white px-6 py-5 dark:border-slate-800 dark:bg-slate-950">
         <div class="flex items-start justify-between gap-4 pr-10">
           <div class="flex min-w-0 items-start gap-4">
@@ -294,11 +365,11 @@ const firstPart = computed(() => {
               <Building2 class="h-6 w-6" aria-hidden="true" />
             </div>
             <div class="min-w-0">
-              <div class="text-sm text-slate-500 dark:text-slate-400">
+              <div v-if="!props.organizationOnly" class="text-sm text-slate-500 dark:text-slate-400">
                 Account <span class="mx-2 text-slate-300 dark:text-slate-700">/</span>
                 <span class="font-medium text-slate-900 dark:text-slate-100">Organizations</span>
               </div>
-              <DialogTitle class="mt-2 line-clamp-2 text-3xl font-bold leading-tight text-slate-950 dark:text-slate-50 xl:text-4xl">
+              <DialogTitle class="line-clamp-2 font-bold leading-tight text-slate-950 dark:text-slate-50" :class="props.organizationOnly ? 'text-xl' : 'mt-2 text-3xl xl:text-4xl'">
                 Select Organization
               </DialogTitle>
               <DialogDescription class="mt-2 text-left text-sm text-slate-500 dark:text-slate-400">
@@ -333,7 +404,7 @@ const firstPart = computed(() => {
               Search
             </edge-shad-button>
           </div>
-          <div v-if="hasRootOrgAccess" class="mt-2">
+          <div v-if="hasRootOrgAccess && !props.organizationOnly" class="mt-2">
             <edge-shad-input
               v-model="orgPicker.currentPageNameFilter"
               label=""
@@ -346,8 +417,31 @@ const firstPart = computed(() => {
         </edge-shad-form>
       </div>
 
-      <div class="flex-1 overflow-y-auto px-6 py-6">
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" :class="props.organizationOnly ? 'px-3 py-3' : 'px-6 py-6'">
+        <p v-if="orgPicker.switchError || orgPicker.searchError" class="px-3 pb-3 text-sm text-destructive" role="alert">
+          {{ orgPicker.switchError || orgPicker.searchError }}
+        </p>
+        <div v-if="props.organizationOnly" class="grid gap-1">
+          <button
+            v-for="org in visibleOrganizations"
+            :key="org.docId"
+            type="button"
+            class="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            :class="org.docId === edgeGlobal.edgeState.currentOrganization ? 'bg-primary/10 text-primary' : ''"
+            :disabled="Boolean(switchingOrgId)"
+            @click="selectOrg(org.docId)"
+          >
+            <Loader2 v-if="switchingOrgId === org.docId" class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+            <Check v-else-if="org.docId === edgeGlobal.edgeState.currentOrganization" class="size-4 shrink-0" aria-hidden="true" />
+            <Building2 v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span class="flex-1 truncate text-sm font-medium">{{ org.name || 'Organization' }}</span>
+            <span v-if="org.docId === edgeGlobal.edgeState.currentOrganization" class="shrink-0 text-xs">Current</span>
+          </button>
+          <p v-if="!visibleOrganizations.length && !orgPicker.searchError" class="p-3 text-sm text-muted-foreground" role="status">
+            {{ orgPicker.loading ? 'Loading organizations…' : 'No organizations found.' }}
+          </p>
+        </div>
+        <div v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           <button
             v-for="org in visibleOrganizations"
             :key="org.docId"

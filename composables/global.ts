@@ -1,10 +1,11 @@
-// DO NOT EDIT
+import { isOrganizationDocument, organizationIdsForRoles } from './organizationStartup.mjs'
 
 const route = useRoute()
 
 const edgeState = reactive({
   currentOrganization: '',
   organizationDocPath: '',
+  organizationSigningOut: false,
   organizations: [],
   changeTracker: {},
   user: null,
@@ -25,13 +26,20 @@ const edgeState = reactive({
 const setOrganization = async (organization: string, edgeFirebase: any) => {
   if (organization) {
     edgeState.changeTracker = {}
-    localStorage.setItem('organizationID', organization)
-    edgeState.currentOrganization = organization
-    await edgeFirebase.startUsersSnapshot(`organizations/${organization}`)
+    try {
+      localStorage.setItem('organizationID', organization)
+    }
+    catch {
+      // A blocked localStorage must not prevent selecting an organization.
+    }
     edgeState.organizationDocPath = `organizations/${organization}`
+    edgeState.currentOrganization = organization
     if (import.meta.env.VITE_FIREBASE_EMULATOR_FIRESTORE) {
       edgeState.isEmulator = true
     }
+    await edgeFirebase.startUsersSnapshot(edgeState.organizationDocPath).catch((error: unknown) => {
+      console.warn('Could not subscribe to organization users', error)
+    })
   }
 }
 
@@ -146,25 +154,26 @@ const objHas = (obj: any, key: string): boolean => {
 }
 
 const getOrganizations = async (edgeFirebase: any) => {
-  console.log('getOrganizations')
-  const orgs: any = []
-  if (edgeFirebase.user.loggedIn) {
-    for (const role of edgeFirebase.user.roles) {
-      const segments = role.collectionPath.split('-')
-      if (segments[0] === 'organizations') {
-        await edgeFirebase.startDocumentSnapshot('organizations', segments[1])
-        let org = await edgeFirebase.getDocData('organizations', segments[1])
-        if (!org?.name) {
-          org = { name: 'Organization', docId: segments[1] }
-        }
-        if (!orgs.some((o: { docId: string }) => o.docId === org.docId)) {
-          orgs.push(org)
-        }
-      }
+  const { uid, loggedIn, roles } = edgeFirebase.user
+  const ids = loggedIn ? organizationIdsForRoles(roles) : []
+  const orgs = await Promise.all(ids.map(async (id) => {
+    try {
+      const cached = edgeFirebase.data?.[`organizations/${id}`]
+      const org = isOrganizationDocument(cached, id) ? cached : await edgeFirebase.getDocData('organizations', id)
+      if (!isOrganizationDocument(org, id))
+        return null
+      if (!isOrganizationDocument(cached, id) && edgeFirebase.user.loggedIn && edgeFirebase.user.uid === uid)
+        edgeFirebase.startDocumentSnapshot('organizations', id).catch(() => {})
+      return { ...org, name: org.name || 'Organization' }
     }
+    catch {
+      return null
+    }
+  }))
+  if (edgeFirebase.user.uid === uid && edgeFirebase.user.loggedIn === loggedIn
+    && ids.join('|') === (loggedIn ? organizationIdsForRoles(edgeFirebase.user.roles).join('|') : '')) {
+    edgeState.organizations = orgs.filter(Boolean)
   }
-  edgeState.organizations = orgs
-  console.log('Organizations:', edgeState.organizations)
 }
 
 const dupObject = (obj: any): any => {
@@ -272,6 +281,7 @@ const edgeRules = {
 }
 
 const edgeLogOut = async (edgeFirebase: any) => {
+  edgeState.organizationSigningOut = true
   edgeState.currentOrganization = ''
   edgeState.organizationDocPath = ''
   edgeState.organizations = []

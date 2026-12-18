@@ -3,7 +3,7 @@
 - Published posts live at `organizations/{orgId}/sites/{siteId}/published_posts/{postId}` and are mirrored to KV as collection `posts` with `uniqueKey: "{orgId}:{siteId}"`.
 - Indexed (usable in `queryItems`): `name` (slug), `tags` (one key per tag), `type` (`post` | `event` | a custom post type's `custom-...` key), month buckets, event start/end/isPast.
 - Metadata (available to lists without `canonical: true`): `title`, `blurb`, `name`, `type`, `featuredImage` (single URL), `doc_created_at` (publish time in milliseconds), `tags`, `event.{startAt,endAt,isPast,locationName}`.
-- Hub editor fields: Title (required), Name = slug (generated, editable), Content Blurb (required, max 250 chars; longer is refused, and list metadata cuts an older, longer blurb to 250), Featured Image (media manager), Publish At (sets `publishedAt`; `doc_created_at` follows it), Tags (free multi-select), Post Type, and a block-based body stored as `content` + `structure`.
+- Hub editor fields: Title (required), Name = slug (generated, editable), Preview text (optional in the Hub editor, max 250 chars; older blurbs are capped at 250 in list metadata), Featured Image (media manager), Publish At (sets `publishedAt`; `doc_created_at` follows it), Tags (free multi-select), Post Type, and a block-based body stored as `content` + `structure` for copied-layout posts. Add New opens Post Details before the page-defined entry editor.
 
 ## Listing source
 
@@ -24,6 +24,22 @@ Template: `{{#for post in source("posts")}} ... {{ post.title }} {{ post.blurb }
 
 Header: `{{#for post in source("postDoc")}} <h1>{{ post.title }}</h1> ... {{/for}}`.
 Body: `{{#for post in source("postDoc")}}{{{#renderBlocks {"field":"post"} }}}{{/for}}` renders the post's own rows. Authors build articles from Post-typed blocks (rich text, callouts, FAQ); the body block itself never contains article text.
+
+Edit listing metadata from Post Details. For new posts, enable a post type on
+an index/detail page and choose Post or Event. Only enabled pages get a
+content tab; there is no standalone Posts tab. Draft `postType.legacyPostIds`
+can list existing copied-layout entries in that tab without converting them
+or changing public URLs. Test all index and detail routes before publishing
+the conversion. Event Details → Registration
+sets the registration method and payment. Place an ordinary form block in
+the event type's Detail layout and check **Use as the event registration
+form** on that instance. Keep input names stable. The Free and Paid settings
+show a read-only preview of that form. Use the canonical post for `eventRegistration`;
+it is not index metadata and is not a generic custom field.
+External registration links remain valid. Do not
+render a normal contact form as a paid registration or infer payment from
+a redirect. Free and paid event forms need the renderer integration in the
+Hub's event registration handoff.
 
 ## Page setup
 

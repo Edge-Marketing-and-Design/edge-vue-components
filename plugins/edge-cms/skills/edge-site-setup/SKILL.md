@@ -57,6 +57,11 @@ a checkout). Don't ask again later: anything missing becomes a report item.
 
 ## 2. Build without stopping
 
+Existing forms get Inbox folders from their submission context; do not
+redesign a contact form just to give the folder a name. For a site that
+offers event registration, use the event's Registration tab and verify the
+renderer supports it before advertising the form.
+
 Do not pass the retired `typeRoles` field to theme creation or update operations.
 
 In this order, checking and running each operation:

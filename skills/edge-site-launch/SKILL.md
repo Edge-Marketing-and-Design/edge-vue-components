@@ -127,6 +127,11 @@ done; then verify what you can:
 
 ## 3. Post-launch (the live domain)
 
+For an event registration rollout, confirm the event has its own Inbox
+folder. Use a test Stripe connection to verify that a cancelled or unpaid
+checkout creates no submission, and that a verified payment appears once.
+The standard Contact Form test does not test payment fulfillment.
+
 1. **HTTPS and forwarding** (`post.https`, `post.robots-sitemap`):
    `node edge/skills/edge-site-launch/scripts/check-live.mjs --domain
    <domain>` (add `--canonical <domain>` when the apex is canonical).

@@ -1,9 +1,10 @@
 <script setup lang="js">
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
-import { BarChart3, Check, CircleAlert, ClipboardCheck, Copy, Download, ExternalLink, File, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FilePenLine, FileStack, FileUp, FileX, FolderCog, FolderDown, FolderUp, FolderX, ImagePlus, Inbox, Loader2, Mail, MailOpen, MessageSquare, MoreHorizontal, Plus, SlidersHorizontal, Trash2, Upload, Users, X } from 'lucide-vue-next'
+import { BarChart3, CalendarDays, Check, ChevronRight, CircleAlert, ClipboardCheck, Copy, Download, ExternalLink, File, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FilePenLine, FileStack, FileUp, FileX, FolderCog, FolderDown, FolderUp, FolderX, ImagePlus, Inbox, Loader2, Mail, MailOpen, MessageSquare, MoreHorizontal, Plus, SlidersHorizontal, Trash2, Upload, Users, X } from 'lucide-vue-next'
 import { buildPagePayloadFromTemplateDoc, buildThemeSettingsPayload, deriveThemeMenus, ensureMenuBuckets, ensureUniqueSlug, normalizeAnalyticsEvents, normalizeSiteDomainSettings, titleFromSlug } from '../../lib/cmsOperations'
 import { getCmsDomainConnectionStatus } from '../../lib/cmsDomainConnectionStatus'
+import { groupInbox, inboxSource, INBOX_ACTIONS, selectInboxFolder, summarizeInboxSubmission } from '../../lib/cmsInbox.mjs'
 import { FileText } from 'lucide-vue-next'
 import { postTypeIcons } from '../../lib/cmsPostTypeIcons'
 import { getPostTypes, preparePostTypePage } from '../../lib/cmsPostTypes'
@@ -130,9 +131,7 @@ const copyPublishedSitePreview = async () => {
 const router = useRouter()
 const route = useRoute()
 
-const SUBMISSION_IGNORE_FIELDS = new Set(['orgId', 'siteId', 'pageId', 'blockId', 'spam', 'aiSpamConclusion', 'aiSpamReason', 'aiSpamConfidence'])
-const SUBMISSION_LABEL_KEYS = ['name', 'fullName', 'firstName', 'lastName', 'email', 'phone']
-const SUBMISSION_MESSAGE_KEYS = ['message', 'comments', 'notes', 'inquiry', 'details']
+const SUBMISSION_IGNORE_FIELDS = new Set(['orgId', 'siteId', 'pageId', 'blockId', 'spam', 'aiSpamConclusion', 'aiSpamReason', 'aiSpamConfidence', 'formSource', 'eventPostId', 'eventTitle', 'registrationMode', 'paymentStatus'])
 
 const state = reactive({
   filter: '',
@@ -163,6 +162,8 @@ const state = reactive({
   viewMode: 'pages',
   submissionFilter: '',
   selectedSubmissionId: '',
+  submissionOpen: false,
+  submissionBucket: '',
   publishSiteLoading: false,
   unpublishDialogOpen: false,
   unpublishConfirmation: '',
@@ -527,22 +528,6 @@ const canViewRestrictedTab = computed(() => {
     return true
   return canManageRestrictedContent.value
 })
-const defaultViewMode = computed(() => {
-  if (canViewPagesTab.value)
-    return 'pages'
-  if (canViewPostsTab.value)
-    return 'posts'
-  if (canViewInboxTab.value)
-    return 'submissions'
-  if (canViewAnalyticsTab.value)
-    return 'analytics'
-  if (canViewRestrictedTab.value)
-    return 'restricted'
-  if (canViewMediaTab.value)
-    return 'media'
-  return 'pages'
-})
-
 watch(
   [currentSiteAccessUserId, currentSiteAssignedUserIds],
   () => {
@@ -698,12 +683,28 @@ const isViewingSubmissions = computed(() => state.viewMode === 'submissions')
 const submissionsMap = computed(() => {
   return edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/${submissionsCollection.value}`] || {}
 })
+const inboxContentPath = computed(() => `${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}`)
+const inboxPages = computed(() => edgeFirebase.data?.[`${inboxContentPath.value}/published`] || {})
+const inboxPosts = computed(() => edgeFirebase.data?.[`${inboxContentPath.value}/published_posts`] || {})
+const submissionBucketFor = item => inboxSource(item, inboxPages.value, inboxPosts.value)
+const inboxBuckets = computed(() => groupInbox(Object.values(submissionsMap.value), inboxPages.value, inboxPosts.value))
+const inboxBucketLabels = computed(() => new Map(inboxBuckets.value.map(bucket => [bucket.key, bucket.label])))
+const inboxBucketLabel = (item) => {
+  const source = submissionBucketFor(item)
+  return inboxBucketLabels.value.get(source.key) || source.label
+}
+const inboxSections = [{ id: 'form', label: 'Forms' }, { id: 'event', label: 'Events' }]
+const activeInboxFolder = computed(() => selectInboxFolder(inboxBuckets.value, state.submissionBucket))
+const activeInboxFolderKey = computed(() => activeInboxFolder.value?.key || '')
+const matchesInboxBucket = item => INBOX_ACTIONS.includes(item?.action)
+  && submissionBucketFor(item).key === activeInboxFolderKey.value
 const selectedSubmission = computed(() => {
-  return submissionsMap.value?.[state.selectedSubmissionId] || null
+  const item = submissionsMap.value?.[state.selectedSubmissionId]
+  return matchesInboxBucket(item) ? item : null
 })
 const unreadSubmissionsCount = computed(() => {
   return Object.values(submissionsMap.value || {}).filter((item) => {
-    if (item?.action !== 'Contact Form')
+    if (!matchesInboxBucket(item))
       return false
     return !item.readAt
   }).length
@@ -738,6 +739,8 @@ const formatSendgridLog = (sendgrid) => {
 const collectSubmissionEntries = (data) => {
   if (!data || typeof data !== 'object')
     return []
+  if (data.eventPostId && Array.isArray(data.fields))
+    return data.fields.filter(field => field?.id && field.value !== undefined && field.value !== '').map(field => ({ key: field.id, label: field.name, value: field.value }))
   const entries = []
   const seen = new Set()
   const addEntry = (key, value) => {
@@ -784,26 +787,21 @@ const collectSubmissionEntries = (data) => {
   return entries.sort((a, b) => String(a.key).localeCompare(String(b.key)))
 }
 
-const getSubmissionLabel = (data) => {
-  if (!data || typeof data !== 'object')
-    return 'Contact Form Submission'
-  const name = [data.firstName, data.lastName].filter(Boolean).join(' ').trim()
-  if (name)
-    return name
-  const direct = SUBMISSION_LABEL_KEYS.find(key => String(data[key] || '').trim().length)
-  if (direct)
-    return String(data[direct]).trim()
-  return 'Contact Form Submission'
-}
-
-const getSubmissionMessage = (data) => {
-  if (!data || typeof data !== 'object')
-    return ''
-  const direct = SUBMISSION_MESSAGE_KEYS.find(key => String(data[key] || '').trim().length)
-  if (direct)
-    return String(data[direct]).trim()
-  return ''
-}
+const inboxSummary = item => summarizeInboxSubmission(
+  collectSubmissionEntries(item.data), item.action === 'Event Registration' ? 'Event attendee' : 'Unknown sender',
+)
+const inboxRows = computed(() => {
+  const query = state.submissionFilter.trim().toLowerCase()
+  return Object.fromEntries(Object.values(submissionsMap.value).filter(matchesInboxBucket).flatMap((item) => {
+    const summary = inboxSummary(item)
+    const source = inboxBucketLabel(item)
+    if (query && ![summary.sender, source, ...collectSubmissionEntries(item.data).map(entry => formatSubmissionValue(entry.value))]
+      .some(value => value.toLowerCase().includes(query))) {
+      return []
+    }
+    return [[item.docId, { ...summary, source }]]
+  }))
+})
 
 const isSpamSubmission = (item) => {
   const value = item?.data?.spam
@@ -858,7 +856,7 @@ const formatSubmissionTimestamp = (timestamp) => {
   }).format(date)
 }
 
-const isSubmissionUnread = item => item && item.action === 'Contact Form' && !item.readAt
+const isSubmissionUnread = item => INBOX_ACTIONS.includes(item?.action) && !item.readAt
 
 const markSubmissionRead = async (docId) => {
   const item = submissionsMap.value?.[docId]
@@ -892,20 +890,20 @@ const markSubmissionUnread = async (docId) => {
   }
 }
 
-const getSubmissionSortTime = (item) => {
-  const date = item?.timestamp?.toDate?.() || (item?.timestamp ? new Date(item.timestamp) : null)
-  if (!date || Number.isNaN(date.getTime()))
-    return 0
-  return date.getTime()
+let submissionTrigger = null
+const openSubmission = (event, id) => {
+  submissionTrigger = event.currentTarget
+  state.selectedSubmissionId = id
+  state.submissionOpen = true
+  markSubmissionRead(id)
 }
-
-const sortedSubmissionIds = computed(() => {
-  return Object.values(submissionsMap.value || {})
-    .filter(item => item?.docId)
-    .map(item => ({ id: item.docId, time: getSubmissionSortTime(item) }))
-    .sort((a, b) => b.time - a.time)
-    .map(item => item.id)
-})
+const restoreSubmissionFocus = (event) => {
+  if (submissionTrigger?.isConnected) {
+    event.preventDefault()
+    submissionTrigger.focus()
+  }
+  submissionTrigger = null
+}
 
 const themeCollection = computed(() => {
   return edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/themes`] || {}
@@ -1369,7 +1367,7 @@ onBeforeMount(async () => {
       queueSnapshotTask(
         startupTasks,
         'lead actions',
-        () => edgeFirebase.startSnapshot(submissionsPath, [{ field: 'action', operator: '==', value: 'Contact Form' }]),
+        () => edgeFirebase.startSnapshot(submissionsPath, [{ field: 'action', operator: 'in', value: INBOX_ACTIONS }]),
       )
     }
   }
@@ -1844,7 +1842,24 @@ const customPostTypes = computed(() => {
     .map(type => ({ ...type, name: titles.get(type.id) || type.name }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 })
-const selectedCustomPostType = computed(() => customPostTypes.value.find(type => type.id === String(route.query.postType || '')) || null)
+const selectedCustomPostType = computed(() => route.query.postType
+  ? customPostTypes.value.find(type => type.id === String(route.query.postType)) || null
+  : customPostTypes.value[0] || null)
+const defaultViewMode = computed(() => {
+  if (canViewPagesTab.value)
+    return 'pages'
+  if (canViewPostsTab.value && customPostTypes.value.length)
+    return 'custom'
+  if (canViewInboxTab.value)
+    return 'submissions'
+  if (canViewAnalyticsTab.value)
+    return 'analytics'
+  if (canViewRestrictedTab.value)
+    return 'restricted'
+  if (canViewMediaTab.value)
+    return 'media'
+  return 'pages'
+})
 const selectCustomPostType = async (id = '') => {
   const query = { ...route.query }
   if (id) query.postType = id
@@ -3711,7 +3726,9 @@ const ensureValidViewMode = () => {
   let nextMode = state.viewMode
   if (nextMode === 'pages' && !canViewPagesTab.value)
     nextMode = defaultViewMode.value
-  if (['posts', 'custom'].includes(nextMode) && !canViewPostsTab.value)
+  if (nextMode === 'posts' && !isEditingPost.value)
+    nextMode = defaultViewMode.value
+  if (nextMode === 'custom' && (!canViewPostsTab.value || (!route.query.postType && !customPostTypes.value.length)))
     nextMode = defaultViewMode.value
   if (nextMode === 'submissions' && !canViewInboxTab.value)
     nextMode = defaultViewMode.value
@@ -3738,8 +3755,6 @@ const ensureValidViewMode = () => {
 
 const setViewMode = async (mode) => {
   if (mode === 'pages' && !canViewPagesTab.value)
-    return
-  if (mode === 'posts' && !canViewPostsTab.value)
     return
   if (mode === 'submissions' && !canViewInboxTab.value)
     return
@@ -3798,6 +3813,9 @@ const openRestrictedMemberFromQuery = () => {
 
 const clearPostSelection = () => {
   state.selectedPostId = ''
+  if (route.query.postType && selectedCustomPostType.value && canViewPostsTab.value)
+    state.viewMode = 'custom'
+  ensureValidViewMode()
 }
 
 watch(() => state.importPageDocIdDialogOpen, (open) => {
@@ -3868,7 +3886,7 @@ watch(() => props.page, (next) => {
   ensureValidViewMode()
 })
 
-watch(cmsTabAccess, () => {
+watch([cmsTabAccess, customPostTypes], () => {
   ensureValidViewMode()
 }, { immediate: true, deep: true })
 
@@ -3894,19 +3912,15 @@ watch(
   { immediate: true },
 )
 
-watch([isViewingSubmissions, sortedSubmissionIds], () => {
-  if (!isViewingSubmissions.value)
-    return
-  const ids = sortedSubmissionIds.value
-  if (!ids.length) {
-    state.selectedSubmissionId = ''
-    return
-  }
-  if (!state.selectedSubmissionId || !submissionsMap.value?.[state.selectedSubmissionId]) {
-    state.selectedSubmissionId = ids[0]
-    markSubmissionRead(ids[0])
-  }
-}, { immediate: true })
+watch([activeInboxFolderKey, () => state.submissionFilter], () => {
+  state.submissionOpen = false
+  state.selectedSubmissionId = ''
+})
+watch([organizationId, () => props.site], () => {
+  state.submissionOpen = false
+  state.selectedSubmissionId = ''
+  state.submissionBucket = ''
+})
 
 watch(() => state.menus, async (newVal) => {
   if (areEqualNormalized(siteData.value.menus, newVal)) {
@@ -4759,20 +4773,6 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
             Pages
           </edge-shad-button>
           <edge-shad-button
-            v-if="canViewPostsTab"
-            variant="ghost"
-            size="sm"
-            class="h-7 shrink-0 whitespace-nowrap rounded-md px-3 text-xs gap-1.5"
-            :class="state.viewMode === 'posts'
-              ? 'bg-slate-800 text-white hover:bg-slate-700 hover:text-white dark:bg-slate-200 dark:text-slate-900 dark:hover:bg-slate-300'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
-            :aria-current="state.viewMode === 'posts' ? 'page' : undefined"
-            @click="setViewMode('posts')"
-          >
-            <FilePenLine class="h-4 w-4" />
-            Posts
-          </edge-shad-button>
-          <edge-shad-button
             v-if="canViewMediaTab"
             variant="ghost"
             size="sm"
@@ -4846,176 +4846,162 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
 
         <div class="min-w-0 min-h-0 flex-1">
         <Transition name="fade" mode="out-in">
-          <edge-cms-typed-posts v-if="selectedCustomPostType && canViewPostsTab && state.viewMode === 'custom'" :key="`${site}:${selectedCustomPostType.id}`" :site="site" :definition="selectedCustomPostType" :can-manage-restrictions="canManageRestrictedContent" />
+          <edge-cms-typed-posts v-if="selectedCustomPostType && canViewPostsTab && state.viewMode === 'custom'" :key="`${site}:${selectedCustomPostType.id}`" :site="site" :definition="selectedCustomPostType" :can-manage-restrictions="canManageRestrictedContent" @open-existing-post="handlePostSelect" />
           <div v-else-if="route.query.postType && !selectedCustomPostType && canViewPostsTab" role="alert" class="p-8 text-sm text-muted-foreground">This post type is unavailable. Restore or re-enable its defining page to edit its saved entries.</div>
-          <div v-else-if="isViewingSubmissions" class="flex-1 overflow-y-auto p-6">
+          <div v-else-if="isViewingSubmissions" class="w-full min-w-0 flex-1 overflow-y-auto p-3 sm:p-5">
             <edge-dashboard
               :collection="submissionsCollection"
               query-field="action"
-              query-value="Contact Form"
-              query-operator="=="
-              :filter="state.submissionFilter"
-              :filter-fields="['data.name', 'data.fullName', 'data.firstName', 'data.lastName', 'data.email', 'data.phone', 'data.message', 'data.comments', 'data.notes']"
+              :query-value="INBOX_ACTIONS"
+              query-operator="in"
               sort-field="timestamp"
               sort-direction="desc"
               class="pt-0 flex-1"
             >
               <template #header-start>
                 <Inbox class="mr-2 h-4 w-4" />
-                Submissions
-                <!-- <span class="ml-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Contact Form
-                </span> -->
+                Inbox
               </template>
               <template #header-center>
                 <div class="w-full px-4 md:px-6">
                   <edge-shad-input
                     v-model="state.submissionFilter"
                     name="submissionFilter"
-                    placeholder="Search submissions..."
+                    placeholder="Search names, emails, or answers…"
                     class="w-full"
                   />
                 </div>
               </template>
-              <template #header-end="slotProps">
+              <template #header-end>
                 <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {{ slotProps.recordCount }} total • {{ unreadSubmissionsCount }} unread
+                  {{ Object.values(submissionsMap).filter(matchesInboxBucket).length }} total • {{ unreadSubmissionsCount }} unread
                 </span>
               </template>
               <template #list="slotProps">
-                <div class="grid gap-4 pt-4 w-full md:grid-cols-[320px_minmax(0,1fr)]">
-                  <div class="space-y-2  !h-[calc(100vh-270px)] overflow-y-auto">
-                    <div
-                      v-for="item in slotProps.filtered"
-                      :key="item.docId"
-                      role="button"
-                      tabindex="0"
-                      class="group rounded-lg border p-3 text-left transition hover:border-primary/60 hover:bg-muted/60 "
-                      :class="state.selectedSubmissionId === item.docId ? 'border-primary/70 bg-muted/70 shadow-sm' : 'border-border/60 bg-card'"
-                      @click="state.selectedSubmissionId = item.docId; markSubmissionRead(item.docId)"
-                      @keyup.enter="state.selectedSubmissionId = item.docId; markSubmissionRead(item.docId)"
-                    >
-                      <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="truncate text-sm font-semibold text-foreground">
-                            {{ getSubmissionLabel(item.data) }}
-                          </div>
-                          <div v-if="item.data?.pageName" class="truncate text-xs text-muted-foreground">
-                            {{ item.data.pageName }}
-                          </div>
-                        </div>
-                        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 text-[11px] text-muted-foreground">
-                          <span v-if="isSpamSubmission(item)" class="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-red-700 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
-                            Spam
-                          </span>
-                          <span v-if="isSubmissionUnread(item)" class="rounded-full bg-slate-900/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-900 dark:bg-slate-100/80 dark:text-slate-900">
-                            Unread
-                          </span>
-                          <span>{{ formatSubmissionTimestamp(item.timestamp) }}</span>
-                        </div>
-                      </div>
-                      <div v-if="getSubmissionMessage(item.data)" class="mt-2 text-xs text-muted-foreground line-clamp-2">
-                        {{ getSubmissionMessage(item.data) }}
-                      </div>
+                <div class="grid w-full min-w-0 items-start gap-4 py-4 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
+                  <div v-if="inboxBuckets.length" class="lg:hidden">
+                    <edge-shad-select :model-value="activeInboxFolderKey" :items="inboxBuckets" item-title="label" item-value="key" label="Inbox folder" @update:model-value="state.submissionBucket = $event" />
+                  </div>
+                  <nav aria-label="Inbox folders" class="hidden space-y-4 rounded-xl border bg-card p-3.5 shadow-sm lg:block">
+                    <p v-if="!inboxBuckets.length" class="px-2 text-sm text-muted-foreground">
+                      Folders appear when submissions arrive.
+                    </p>
+                    <section v-for="section in inboxSections.filter(item => inboxBuckets.some(bucket => bucket.kind === item.id))" :key="section.id" class="space-y-1">
+                      <h3 class="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {{ section.label }}
+                      </h3>
+                      <button v-for="bucket in inboxBuckets.filter(item => item.kind === section.id)" :key="bucket.key" type="button" class="flex min-h-10 w-full items-start gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm leading-snug hover:bg-muted" :class="activeInboxFolderKey === bucket.key ? 'bg-muted font-semibold' : ''" :aria-current="activeInboxFolderKey === bucket.key ? 'true' : undefined" @click="state.submissionBucket = bucket.key">
+                        <CalendarDays v-if="section.id === 'event'" class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <FileText v-else class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span class="min-w-0 flex-1 break-words">{{ bucket.label }}</span>
+                        <Badge v-if="bucket.unread" variant="secondary" class="shrink-0" :aria-label="`${bucket.unread} unread`">
+                          {{ bucket.unread }}
+                        </Badge>
+                      </button>
+                    </section>
+                  </nav>
+
+                  <section class="min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm" aria-label="Inbox messages">
+                    <div class="flex flex-wrap items-baseline justify-between gap-2 border-b bg-muted/25 px-4 py-3 sm:px-5">
+                      <h2 class="min-w-0 break-words text-base font-semibold">
+                        {{ activeInboxFolder?.label || 'Inbox' }}
+                      </h2>
+                      <span class="text-xs text-muted-foreground">{{ Object.keys(inboxRows).length }} in view</span>
                     </div>
-                  </div>
-                  <div class="!h-[calc(100vh-270px)] overflow-y-auto">
-                    <Card v-if="selectedSubmission" class="border border-border/70 bg-card/95 shadow-sm">
-                      <CardHeader class="flex flex-col gap-2">
-                        <div class="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <CardTitle class="text-xl">
-                              {{ getSubmissionLabel(selectedSubmission.data) }}
-                            </CardTitle>
-                            <CardDescription class="text-xs">
-                              {{ formatSubmissionTimestamp(selectedSubmission.timestamp) }}
-                            </CardDescription>
-                          </div>
-                          <div class="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            <span v-if="isSpamSubmission(selectedSubmission)" class="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-red-700 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
-                              Spam
+                    <p v-if="!slotProps.filtered.some(item => inboxRows[item.docId])" class="px-4 py-12 text-center text-sm text-muted-foreground">
+                      {{ state.submissionFilter ? 'No submissions match your search.' : 'No submissions in this folder yet.' }}
+                    </p>
+                    <ul v-else class="divide-y">
+                      <li v-for="item in slotProps.filtered.filter(item => inboxRows[item.docId])" :key="item.docId">
+                        <button
+                          type="button"
+                          class="group relative grid w-full min-w-0 items-start gap-x-3 gap-y-2 px-4 py-3 text-left transition hover:bg-muted/70 focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5 xl:grid-cols-[minmax(8rem,0.8fr)_minmax(0,2fr)_auto]"
+                          :class="isSubmissionUnread(item) ? 'bg-muted/35' : ''"
+                          @click="openSubmission($event, item.docId)"
+                        >
+                          <span class="flex min-w-0 items-start gap-2">
+                            <span class="mt-1.5 size-2 shrink-0 rounded-full" :class="isSubmissionUnread(item) ? 'bg-primary ring-1 ring-primary/40' : ''" aria-hidden="true" />
+                            <span class="min-w-0">
+                              <span class="sr-only">{{ isSubmissionUnread(item) ? 'Unread: ' : '' }}</span>
+                              <span class="block truncate text-sm" :class="isSubmissionUnread(item) ? 'font-bold' : 'font-semibold'">{{ inboxRows[item.docId].sender }}</span>
+                              <span class="block break-words text-xs text-muted-foreground">{{ inboxRows[item.docId].source }}</span>
                             </span>
-                            <span class="normal-case font-mono">
-                              {{ selectedSubmission.uuid || selectedSubmission.data?.uuid || 'Site submission' }}
+                          </span>
+                          <span v-if="inboxRows[item.docId].preview.length" class="flex min-w-0 flex-wrap gap-x-4 gap-y-1 pl-4 text-sm xl:pl-0">
+                            <span v-for="field in inboxRows[item.docId].preview" :key="field.label + field.value" class="min-w-0 max-w-full truncate text-muted-foreground">
+                              <span class="font-medium text-foreground">{{ formatSubmissionKey(field.label) }}:</span> {{ field.value }}
                             </span>
-                            <edge-shad-button
-                              v-if="isSubmissionUnread(selectedSubmission)"
-                              size="sm"
-                              variant="outline"
-                              class="h-7 gap-2 text-[11px]"
-                              @click="markSubmissionRead(selectedSubmission.docId)"
-                            >
-                              <MailOpen class="h-3.5 w-3.5" />
-                              Mark read
-                            </edge-shad-button>
-                            <edge-shad-button
-                              v-else
-                              size="sm"
-                              variant="outline"
-                              class="h-7 gap-2 text-[11px]"
-                              @click="markSubmissionUnread(selectedSubmission.docId)"
-                            >
-                              <Mail class="h-3.5 w-3.5" />
-                              Mark unread
-                            </edge-shad-button>
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent class="space-y-4">
-                        <div
-                          v-if="getSubmissionMessage(selectedSubmission.data)"
-                          class="rounded-lg border border-border/60 bg-muted/40 p-3 text-sm text-foreground"
-                        >
-                          {{ getSubmissionMessage(selectedSubmission.data) }}
-                        </div>
-                        <details
-                          v-if="contactSpamClassifierEnabled"
-                          class="rounded-lg border border-border/60 bg-background p-3"
-                        >
-                          <summary class="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            AI Classification Reason<span v-if="getSubmissionAiSpamConfidence(selectedSubmission)"> - Confidence: {{ getSubmissionAiSpamConfidence(selectedSubmission) }}</span>
-                          </summary>
-                          <div class="mt-2 rounded-md bg-muted/40 p-3 text-sm text-foreground whitespace-pre-wrap break-words">
-                            <div v-if="getSubmissionAiSpamConclusion(selectedSubmission)" class="mb-2 font-semibold">
-                              {{ getSubmissionAiSpamConclusion(selectedSubmission) }}
-                            </div>
-                            {{ getSubmissionAiSpamReason(selectedSubmission) }}
-                          </div>
-                        </details>
-                        <div class="grid gap-3 md:grid-cols-2">
-                          <div
-                            v-for="entry in collectSubmissionEntries(selectedSubmission.data)"
-                            :key="entry.key"
-                            class="rounded-lg border border-border/60 bg-background p-3"
-                          >
-                            <div class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                              {{ formatSubmissionKey(entry.key) }}
-                            </div>
-                            <div class="mt-1 text-sm text-foreground break-words">
-                              {{ formatSubmissionValue(entry.value) }}
-                            </div>
-                          </div>
-                        </div>
-                        <details
-                          v-if="selectedSubmission.sendgrid"
-                          class="rounded-lg border border-border/60 bg-background p-3"
-                        >
-                          <summary class="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            SendGrid Log
-                          </summary>
-                          <pre class="mt-2 max-h-64 overflow-auto rounded-md bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-words">{{ formatSendgridLog(selectedSubmission.sendgrid) }}</pre>
-                        </details>
-                      </CardContent>
-                    </Card>
-                    <Card v-else class="border border-dashed border-border/80 bg-muted/30">
-                      <CardContent class="py-12 text-center text-sm text-muted-foreground">
-                        Select a submission to view details.
-                      </CardContent>
-                    </Card>
-                  </div>
+                          </span>
+                          <span v-else class="hidden xl:block" aria-hidden="true" />
+                          <span class="flex min-w-0 flex-wrap items-center gap-2 pl-4 text-xs text-muted-foreground xl:justify-end xl:pl-0">
+                            <Badge v-if="isSpamSubmission(item)" variant="destructive">Spam</Badge>
+                            <Badge v-if="item.data?.paymentStatus === 'paid'" variant="outline">Paid</Badge>
+                            <span>{{ formatSubmissionTimestamp(item.timestamp) }}</span>
+                            <ChevronRight class="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" aria-hidden="true" />
+                          </span>
+                        </button>
+                      </li>
+                    </ul>
+                  </section>
                 </div>
               </template>
             </edge-dashboard>
+            <Dialog v-model:open="state.submissionOpen">
+              <DialogContent class="flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-xl p-0" @close-auto-focus="restoreSubmissionFocus">
+                <DialogHeader class="shrink-0 border-b px-5 py-4 pr-12 text-left sm:px-6 sm:pr-12">
+                  <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {{ selectedSubmission ? inboxBucketLabel(selectedSubmission) : 'Inbox' }}
+                  </p>
+                  <DialogTitle class="break-words">
+                    {{ selectedSubmission ? inboxSummary(selectedSubmission).sender : 'Submission' }}
+                  </DialogTitle>
+                  <DialogDescription>{{ formatSubmissionTimestamp(selectedSubmission?.timestamp) }}</DialogDescription>
+                </DialogHeader>
+                <div v-if="selectedSubmission" class="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+                  <div v-if="selectedSubmission.action === 'Event Registration' || isSpamSubmission(selectedSubmission)" class="flex flex-wrap gap-2">
+                    <Badge v-if="selectedSubmission.action === 'Event Registration'" variant="outline">
+                      {{ selectedSubmission.data?.paymentStatus === 'paid' ? 'Paid registration' : 'Free registration' }}
+                    </Badge>
+                    <Badge v-if="isSpamSubmission(selectedSubmission)" variant="destructive">
+                      Spam
+                    </Badge>
+                  </div>
+                  <dl class="grid gap-3 sm:grid-cols-2">
+                    <div v-for="entry in collectSubmissionEntries(selectedSubmission.data)" :key="entry.key" class="min-w-0 rounded-lg border bg-muted/15 p-3" :class="String(entry.value).length > 100 ? 'sm:col-span-2' : ''">
+                      <dt class="break-words text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {{ entry.label || formatSubmissionKey(entry.key) }}
+                      </dt>
+                      <dd class="mt-1 whitespace-pre-wrap break-words text-sm">
+                        {{ formatSubmissionValue(entry.value) }}
+                      </dd>
+                    </div>
+                  </dl>
+                  <details v-if="contactSpamClassifierEnabled && (isSpamSubmission(selectedSubmission) || selectedSubmission.data?.aiSpamConclusion)" class="rounded-lg border p-3 text-xs">
+                    <summary class="cursor-pointer font-semibold">
+                      Spam classification
+                      <span v-if="getSubmissionAiSpamConfidence(selectedSubmission)" class="text-muted-foreground"> · Confidence: {{ getSubmissionAiSpamConfidence(selectedSubmission) }}</span>
+                    </summary>
+                    <p v-if="getSubmissionAiSpamConclusion(selectedSubmission)" class="mt-2 font-semibold">{{ getSubmissionAiSpamConclusion(selectedSubmission) }}</p>
+                    <p class="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{{ getSubmissionAiSpamReason(selectedSubmission) }}</p>
+                  </details>
+                  <details v-if="selectedSubmission.sendgrid" class="rounded-lg border p-3 text-xs">
+                    <summary class="cursor-pointer font-semibold">Email delivery log</summary>
+                    <pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-3">{{ formatSendgridLog(selectedSubmission.sendgrid) }}</pre>
+                  </details>
+                </div>
+                <DialogFooter class="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:px-6">
+                  <edge-shad-button v-if="selectedSubmission && isSubmissionUnread(selectedSubmission)" type="button" variant="outline" @click="markSubmissionRead(selectedSubmission.docId)">
+                    <MailOpen class="mr-1 size-4" /> Mark read
+                  </edge-shad-button>
+                  <edge-shad-button v-else-if="selectedSubmission" type="button" variant="outline" @click="markSubmissionUnread(selectedSubmission.docId)">
+                    <Mail class="mr-1 size-4" /> Mark unread
+                  </edge-shad-button>
+                  <edge-shad-button type="button" @click="state.submissionOpen = false">
+                    Done
+                  </edge-shad-button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </div>
           <div v-else-if="state.viewMode === 'analytics' && canViewAnalyticsTab" class="h-full min-h-0 flex-1 overflow-hidden">
             <edge-cms-site-analytics
@@ -5074,15 +5060,6 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                         :is-template-site="isTemplateSite"
                         :theme-options="themeOptions"
                         @page-settings-update="pageSettingsUpdated"
-                      />
-                    </template>
-                    <template v-else>
-                      <edge-cms-posts
-                        mode="list"
-                        list-variant="sidebar"
-                        :site="props.site"
-                        @updating="isUpdating => state.updating = isUpdating"
-                        @update:selected-post-id="handlePostSelect"
                       />
                     </template>
                   </SidebarMenu>
@@ -5378,17 +5355,8 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
               </Transition>
             </ResizablePanel>
           </ResizablePanelGroup>
-          <div v-else class="h-full min-h-0 overflow-hidden">
-            <div class="w-full h-full min-h-0">
-              <edge-cms-posts
-                mode="list"
-                list-variant="full"
-                class="h-full min-h-0"
-                :site="props.site"
-                @updating="isUpdating => state.updating = isUpdating"
-                @update:selected-post-id="handlePostSelect"
-              />
-            </div>
+          <div v-else class="grid h-full min-h-0 place-items-center px-6 text-center text-sm text-muted-foreground">
+            No content sections are available.
           </div>
         </Transition>
         </div>

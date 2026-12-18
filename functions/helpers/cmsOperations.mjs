@@ -2618,7 +2618,7 @@ export const CMS_DOCUMENT_FIELDS = Object.freeze({
     columns: ['Field', 'Type', 'Meaning'],
     fields: [
       { names: ['name'], type: 'string', meaning: 'The page\'s slug, unique across both root menus (`uniqueRootSlug`).' },
-      { names: ['postType'], type: 'object, optional', meaning: '{ enabled, icon, event } opts an index/detail page into site-local values-only post entry. Identity is the defining page ID.' },
+      { names: ['postType'], type: 'object, optional', meaning: '{ enabled, icon, event } opts an index/detail page into site-local values-only post entry. Identity is the defining page ID.', writtenBy: 'the Hub\'s page settings, `page.update` and pages copied from a template' },
       { names: ['post'], type: 'boolean', meaning: '"Is a Post Template": the page renders posts under its route; its `postContent` is the post view.', writtenBy: 'the Hub\'s page settings' },
       { names: ['type'], type: 'string array', meaning: 'Template pages only (`templates` site): `["Page"]`, `["Post"]` or both, where the template may be used.', writtenBy: 'the Hub\'s template editor' },
       { names: ['content'], type: 'array', meaning: 'Block instances of the page view (blocks contract, Block instance).' },

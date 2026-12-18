@@ -464,10 +464,11 @@ byte-identical; the definition and metadata split lives in
 Opening a single-line template in the Block Editor formats only its editor
 display. CMS tokens are masked while HTML is indented, then restored exactly;
 non-whitespace changes are rejected. Existing multiline source is left alone.
-This uses the installed Monaco public `editor.createWebWorker` API with the
-HTML worker module and language createData. It initializes the HTML service
-with `getProxy()` before `withSyncedResources()`, matching the bundled HTML
-WorkerManager. It does not import a version-specific internal worker path.
+This uses Monaco's language-worker factory (`createWebWorker` from
+`monaco-editor/esm/vs/common/workers.js`), the one Monaco's own HTML
+WorkerManager uses: it starts the HTML worker with the language createData.
+The public `editor.createWebWorker` in the installed Monaco takes a Worker and
+ignores `moduleId`/`createData`, so it cannot format HTML.
 
 Opening a block does not change saved content, preview source, or dirty state.
 A real edit emits the formatted markup; undoing back to the formatted baseline
