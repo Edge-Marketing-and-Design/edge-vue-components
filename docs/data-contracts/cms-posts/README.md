@@ -285,7 +285,7 @@ Index/Detail hides the control without deleting its saved options. Post-only
 template definitions retain their existing checkbox exclusion.
 
 Each placed Detail block opts in with instance-owned `useForCustomPost: true`,
-edited through Use for custom posts in its field editor. Only marked blocks
+edited through Use for Post Editor in its field editor. Only marked blocks
 contribute editable/inferred entry fields and appear in the entry editor.
 Unmarked blocks (including header/footer) remain in the full public detail
 layout and retain their ordinary page-owned inputs. Empty entry rows are

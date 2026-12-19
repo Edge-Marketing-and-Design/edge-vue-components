@@ -506,7 +506,7 @@ const liveUrl = computed(() => {
               </div>
             </div>
             <p v-if="!fields.length" class="py-10 text-center text-sm text-muted-foreground">
-              No custom-post fields yet. Mark the Detail layout's content blocks “Use for custom posts” to include them here.
+              No custom-post fields yet. Mark the Detail layout's content blocks “Use for Post Editor” to include them here.
             </p>
           </div>
         </div>

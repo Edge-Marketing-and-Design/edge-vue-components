@@ -3481,7 +3481,7 @@ const getTagsFromPosts = computed(() => {
                     </AlertDescription>
                   </Alert>
                   <edge-shad-checkbox v-if="props.customPostTypeDetail" v-model="state.useForCustomPost" name="use-for-custom-post" item-class="!mt-0">
-                    <span class="block text-sm font-medium">Use for custom posts</span>
+                    <span class="block text-sm font-medium">Use for Post Editor</span>
                     <span class="block text-xs font-normal text-muted-foreground">Include this block in the entry form. Its content is edited separately for each post.</span>
                   </edge-shad-checkbox>
                   <Alert v-if="customPostFieldsOwnedByEntry" variant="info">
