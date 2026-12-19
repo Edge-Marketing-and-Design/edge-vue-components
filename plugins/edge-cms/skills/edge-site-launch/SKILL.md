@@ -128,8 +128,16 @@ done; then verify what you can:
 ## 3. Post-launch (the live domain)
 
 For an event registration rollout, confirm the event has its own Inbox
-folder. Use a test Stripe connection to verify that a cancelled or unpaid
-checkout creates no submission, and that a verified payment appears once.
+folder. Turn on **Sandbox mode** for the Stripe account (Organization Settings
+→ Integrations → Payments) to verify that a cancelled or unpaid checkout
+creates no submission, and that a verified payment appears once, marked
+Sandbox. Sandbox orders don't use up live tickets. Sandbox mode applies to
+every published event on that account, so confirm it is off before launch.
+Test the configured ticket limits with a multi-ticket order and a second
+buyer, then confirm that an abandoned order's seats go back on sale (15
+minutes, or about 40 once payment has started). If
+the event collects attendee details, verify that the confirmed order
+shows one group of answers per ticket in the Inbox.
 The standard Contact Form test does not test payment fulfillment.
 
 1. **HTTPS and forwarding** (`post.https`, `post.robots-sitemap`):

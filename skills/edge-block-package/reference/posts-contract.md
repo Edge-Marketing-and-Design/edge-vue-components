@@ -30,12 +30,14 @@ an index/detail page and choose Post or Event. Only enabled pages get a
 content tab; there is no standalone Posts tab. Draft `postType.legacyPostIds`
 can list existing copied-layout entries in that tab without converting them
 or changing public URLs. Test all index and detail routes before publishing
-the conversion. Event Details → Registration
-sets the registration method and payment. Place an ordinary form block in
-the event type's Detail layout and check **Use as the event registration
-form** on that instance. Keep input names stable. The Free and Paid settings
-show a read-only preview of that form. Use the canonical post for `eventRegistration`;
-it is not index metadata and is not a generic custom field.
+the conversion. Use Event Details → Registration to set the method, questions
+for the current event, and payment settings. Pricing is not a form field:
+use Tickets & Pricing to enter one amount with a total ticket limit or
+named tiers with amounts and individual limits. No Stripe catalog product
+or price is selected. Choose **Per order** or **Per attendee** for each
+question. Do not put a registration form
+block on the detail layout. The renderer reads `eventRegistration.fields` from
+the canonical post; it is not index metadata and is not a generic custom field.
 External registration links remain valid. Do not
 render a normal contact form as a paid registration or infer payment from
 a redirect. Free and paid event forms need the renderer integration in the

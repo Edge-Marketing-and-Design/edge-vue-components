@@ -196,7 +196,7 @@ test('legacy array directives contribute post fields to the metadata projection'
   assert.deepEqual(collectPostFields([block('{{{#array {"field":"entries"}}}}{{ item.title }}{{{/array}}}')]), ['title'])
 })
 
-test('empty entry previews show editable content without storing placeholder values', { skip: noPostTypeSeed }, async () => {
+test('empty entry previews use defaults only and store nothing', { skip: noPostTypeSeed }, async () => {
   const { buildPostTypeFixtures } = await import('../../scripts/emulator/seed-post-types.mjs')
   const { buildPostEntryPreviewBlock, postEntryPreviewRows } = await import('../lib/cmsPostEntryPreview.js')
   const definition = buildPostTypeFixtures('testorg').find(doc => doc.path.endsWith('/posttypeqa/pages/stories')).data
@@ -207,7 +207,7 @@ test('empty entry previews show editable content without storing placeholder val
   assert.equal(rows.length, 4)
   const body = buildPostEntryPreviewBlock(definition, 'storyBody', empty)
   const html = await renderTemplateAsync(body.template, body.values, body.meta, { templateVersion: 2, schema: body.schema, dataSources: body.dataSources })
-  assert.match(html, /Article body goes here/)
+  assert.doesNotMatch(html, /goes here/)
   assert.match(html, /<p>/)
   assert.doesNotMatch(html, /&lt;p|\{<p|<\/p>\}/)
   assert.deepEqual(empty, original)
@@ -277,9 +277,26 @@ test('scheduled publication guard applies to custom events as well as regular ev
   const guard = runInNewContext(`${guardSource}; canPublishEventAt`, { Date })
   const event = { endAtUtc: '2026-12-10T18:00:00.000Z', unpublishPastEvent: true }
   for (const envelope of [{ type: 'event' }, { type: 'custom-workshop', postTypeId: 'workshop' }]) {
-    assert.equal((await guard(null, { ...envelope, event }, Date.parse('2026-12-10T18:30Z'))).allowed, false)
-    assert.equal((await guard(null, { ...envelope, event }, Date.parse('2026-12-10T17:30Z'))).allowed, true)
-    assert.equal((await guard(null, { ...envelope, event: { ...event, unpublishPastEvent: false } }, Date.parse('2026-12-10T18:30Z'))).allowed, true)
+    assert.equal(guard({ ...envelope, event }, Date.parse('2026-12-10T18:30Z')).allowed, false)
+    assert.equal(guard({ ...envelope, event }, Date.parse('2026-12-10T17:30Z')).allowed, true)
+    assert.equal(guard({ ...envelope, event: { ...event, unpublishPastEvent: false } }, Date.parse('2026-12-10T18:30Z')).allowed, true)
   }
-  assert.equal((await guard(null, { type: 'post', event }, Date.parse('2026-12-10T18:30Z'))).allowed, true)
+  assert.equal(guard({ type: 'post', event }, Date.parse('2026-12-10T18:30Z')).allowed, true)
+})
+
+test('a post preview hides a section the block shows only when its text is set', async () => {
+  const { buildPostEntryPreviewBlock } = await import('../lib/cmsPostEntryPreview.js')
+  const { preparePostTypePage } = await import('../lib/cmsPostTypes.js')
+  const template = '<div>{{ richtext(body) }}{{{#if {"cond":"item.buttonText"} }}}<a href="{{ buttonUrl }}">{{ buttonText }}</a>{{{/if}}}</div>'
+  const page = preparePostTypePage({
+    post: true,
+    postType: { enabled: true },
+    postContent: [{ id: 'article', useForCustomPost: true, templateVersion: 2, template, schema: { body: { type: 'richtext', label: 'Article' }, buttonText: { type: 'text', label: 'Button text' }, buttonUrl: { type: 'text', label: 'Button link' } }, dataSources: {}, values: {} }],
+  }, 'stories')
+  const render = async (post) => {
+    const block = buildPostEntryPreviewBlock(page, 'article', post)
+    return renderTemplateAsync(block.template, block.values, block.meta, { templateVersion: 2, schema: block.schema, dataSources: block.dataSources })
+  }
+  assert.doesNotMatch(await render({ body: '<p>Text</p>' }), /<a /)
+  assert.match(await render({ body: '<p>Text</p>', buttonText: 'Read more', buttonUrl: '/more/' }), /<a href="\/more\/">Read more<\/a>/)
 })

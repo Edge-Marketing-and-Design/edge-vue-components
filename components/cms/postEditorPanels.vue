@@ -13,9 +13,6 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   startingEntry: { type: Boolean, default: false },
   issues: { type: Object, default: () => ({}) },
-  registrationBlocks: { type: Array, default: () => [] },
-  publishedRegistrationBlocks: { type: Array, default: () => [] },
-  registrationTheme: { type: Object, default: null },
 })
 const emit = defineEmits(['update:detailsOpen', 'update:eventOpen', 'patch', 'addTag', 'addEvent', 'continue'])
 const titleErrorId = useId()
@@ -108,7 +105,6 @@ const openEvent = async () => {
       <edge-cms-post-event-settings
         v-if="props.post.event"
         :model-value="props.post.event" :registration="props.post.eventRegistration" :site="props.site" :disabled="props.disabled"
-        :registration-blocks="props.registrationBlocks" :published-registration-blocks="props.publishedRegistrationBlocks" :registration-theme="props.registrationTheme"
         @update:model-value="emit('patch', { event: $event })"
         @update:registration="emit('patch', { eventRegistration: $event })"
       />

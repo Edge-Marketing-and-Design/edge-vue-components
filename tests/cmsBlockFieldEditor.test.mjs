@@ -78,7 +78,7 @@ test('shared editor opens an adapter draft without loading or modifying the page
   const normalizers = source.slice(source.indexOf('const normalizeTemplateV2SchemaItem ='), source.indexOf('const buildMetaFromTemplateV2DataSourceControls ='))
   const defaults = source.slice(source.indexOf('const collectTemplateV2SchemaDefaults ='), source.indexOf('const buildUpdatedBlockDocFromContent ='))
   const opening = source.slice(source.indexOf('const openEditor ='), source.indexOf('const getAuthoredFieldMeta ='))
-  const saving = source.slice(source.indexOf('const save = async () =>'), source.indexOf('watch(siteAllowsSelfRegistration,'))
+  const saving = source.slice(source.indexOf('const save ='), source.indexOf('watch(siteAllowsSelfRegistration,'))
   const preview = source.slice(source.indexOf('const fieldEditorPreviewBlock ='), source.indexOf('const isSingleRichtextOnlyFieldEditor ='))
   const editor = runInNewContext(`${normalizers}; ${defaults}; ${opening}; ${saving}; ${preview}; ({ openEditor, openPreviewFieldEditor, save, fieldEditorPreviewBlock })`, {
     computed,
@@ -89,7 +89,6 @@ test('shared editor opens an adapter draft without loading or modifying the page
     canOpenFieldEditor: { value: false },
     EDITOR_CONTROL_CLICK_SELECTOR: '[data-cms-block-control]',
     isTemplateV2BlockDoc: block => block.templateVersion === 2,
-    isEventRegistrationBlock: block => block?.eventRegistrationForm?.version === 1,
     isMalformedLegacyTemplateV2Doc: () => false,
     loadSourceBlockDoc: () => { throw new Error('Adapter must not load page/library values') },
     buildMetaFromTemplateV2DataSourceControls: () => ({}),

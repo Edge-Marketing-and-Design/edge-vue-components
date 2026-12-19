@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { computed, reactive, ref } from 'vue'
-import { buildCmsBlockEditorDraftValues, orderCmsBlockEditorMeta } from '../composables/useCmsBlockEditorModel.js'
+import { buildCmsBlockEditorDraftValues, orderCmsBlockEditorMeta, unwrapPreparedPostTemplate } from '../composables/useCmsBlockEditorModel.js'
 import { safeParseTagConfig } from '../lib/cmsTagConfig.js'
 
 const source = readFileSync(new URL('../components/cms/block.vue', import.meta.url), 'utf8')
@@ -32,11 +32,11 @@ const setup = (model = draft, standalonePreview = true) => {
     canOpenFieldEditor: ref(true),
     EDITOR_CONTROL_CLICK_SELECTOR: '[data-cms-block-control]',
     isTemplateV2BlockDoc: doc => doc?.templateVersion === 2,
-    isEventRegistrationBlock: doc => doc?.eventRegistrationForm?.version === 1,
     isMalformedLegacyTemplateV2Doc: () => false,
     buildMetaFromTemplateV2DataSourceControls: () => ({}),
     buildCmsBlockEditorDraftValues,
     orderCmsBlockEditorMeta,
+    unwrapPreparedPostTemplate,
     hasObjectEntries: value => Boolean(value && Object.keys(value).length),
     getBlockRenderMeta: (_, sourceMeta, instanceMeta) => ({ ...sourceMeta, ...instanceMeta }),
     extractTemplateV2FieldsInOrder: (template, fields) => {
@@ -66,7 +66,7 @@ const setup = (model = draft, standalonePreview = true) => {
     section('const blockContentSourceDoc =', '// Display-only data for a custom type'),
     section('const openEditor =', 'const getAuthoredFieldMeta ='),
     section('const orderedMeta =', 'const hasEditableArrayControls ='),
-    section('const save = async () =>', 'watch(siteAllowsSelfRegistration,'),
+    section('const save =', 'watch(siteAllowsSelfRegistration,'),
   ].join('\n')
   const editor = runInNewContext(`${declarations}; ({ openEditor, save, orderedMeta, resolvedRenderBlock, loadSourceBlockDoc })`, context)
   return { editor, state, modelValue, props, library, snapshots, orderedTemplates }

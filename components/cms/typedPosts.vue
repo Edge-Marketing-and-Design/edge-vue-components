@@ -238,7 +238,7 @@ const publish = (at = null) => run(async () => {
     throw new Error('Save your changes before publishing.')
   const payload = withPostProjection(buildTypedPost({ page, pageId: props.definition.id, post, previous: post, forPublication: true }), page)
   const publishTime = at || new Date(schedule.value).toISOString()
-  const blocked = eventRegistrationProblem(payload, page) || postEventPublishProblem(payload, Date.parse(publishTime))
+  const blocked = eventRegistrationProblem(payload) || postEventPublishProblem(payload, Date.parse(publishTime))
   if (blocked)
     throw new Error(blocked)
   payload.publishedAt = publishTime
@@ -267,7 +267,7 @@ const schedulePost = () => run(async () => {
   const page = publishedPages.value[props.definition.id]
   if (!page?.postType?.enabled || (page.postType.event === true) !== eventType.value)
     throw new Error('Publish this type’s defining page and event setting before scheduling its entries.')
-  const blocked = eventRegistrationProblem(sourcePost.value, page) || postEventPublishProblem(sourcePost.value, Date.parse(schedule.value))
+  const blocked = eventRegistrationProblem(sourcePost.value) || postEventPublishProblem(sourcePost.value, Date.parse(schedule.value))
   if (blocked)
     throw new Error(blocked)
   if (Date.parse(schedule.value) <= Date.now()) {
@@ -374,7 +374,7 @@ const publicationStatus = computed(() => ({
   badgeClass: 'text-muted-foreground',
   canPublish: true,
   canUnpublish: !!published.value,
-  publishBlockedReason: (!publishedPages.value[props.definition.id]?.postType?.enabled || (publishedPages.value[props.definition.id]?.postType?.event === true) !== eventType.value) ? 'Publish this type’s defining page and event setting first.' : (eventRegistrationProblem(sourcePost.value, publishedPages.value[props.definition.id]) || postEventPublishProblem(sourcePost.value)),
+  publishBlockedReason: (!publishedPages.value[props.definition.id]?.postType?.enabled || (publishedPages.value[props.definition.id]?.postType?.event === true) !== eventType.value) ? 'Publish this type’s defining page and event setting first.' : (eventRegistrationProblem(sourcePost.value) || postEventPublishProblem(sourcePost.value)),
 }))
 const clearSchedule = () => run(async () => {
   const result = await edgeFirebase.changeDoc(path.value, selected.value, { publishAt: '', publishAtTimezone: '', publishAtError: '' })
@@ -513,7 +513,6 @@ const liveUrl = computed(() => {
         <edge-cms-post-editor-panels
           :details-open="postDetailsOpen" v-model:event-open="eventOpen"
           :post="slot.workingDoc" :site="site" :is-event="eventType" :type-label="definition.name" :disabled="saving || slot.submitting"
-          :registration-blocks="definition.page.postContent" :published-registration-blocks="publishedPages[definition.id]?.postContent" :registration-theme="typeTheme"
           :starting-entry="startingEntry" :issues="showDetailsIssues ? detailsIssues(slot.workingDoc) : {}"
           @update:details-open="setPostDetailsOpen" @continue="continueEntry(slot.workingDoc)"
           @patch="Object.assign(slot.workingDoc, $event)"
