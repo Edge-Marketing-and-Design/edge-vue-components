@@ -4040,11 +4040,13 @@ onBeforeUnmount(() => {
 const isAnyPagesDiff = computed(() => {
   const pagesData = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`] || {}
   const publishedData = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/published`] || {}
-  for (const [pageId, pageData] of Object.entries(pagesData)) {
+  for (const [pageId, rawPageData] of Object.entries(pagesData)) {
     const publishedPage = publishedData?.[pageId]
     if (!publishedPage) {
       return true
     }
+    // Publishing stores the prepared post-type page; compare the draft in the same form.
+    const pageData = preparePostTypePage(rawPageData, pageId)
     if (!areEqualNormalized(
       {
         content: pageData.content,
