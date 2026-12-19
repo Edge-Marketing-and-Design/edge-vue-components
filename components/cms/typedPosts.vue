@@ -199,7 +199,8 @@ const save = async (doc) => {
   const name = String(doc.name || '').trim().toLowerCase()
   if (doc.restrictionRuleId && !(siteDoc.value.restrictedContent?.rules || []).some(rule => rule.id === doc.restrictionRuleId))
     throw new Error('Choose an existing access rule for this site.')
-  const payload = buildTypedPost({ page: current, pageId: props.definition.id, post: { ...doc, name, title: doc.title.trim() }, previous: sourcePost.value || {} })
+  // The editor's schema was checked above; replace a fingerprint from an older saved entry.
+  const payload = buildTypedPost({ page: current, pageId: props.definition.id, post: { ...doc, name, title: doc.title.trim(), postTypeSchema: postTypeSchema(current) }, previous: sourcePost.value || {} })
   if (eventType.value)
     payload.eventRegistration = doc.eventRegistration || null
   else
