@@ -134,8 +134,9 @@ creates no submission, and that a verified payment appears once, marked
 Sandbox. Sandbox orders don't use up live tickets. Sandbox mode applies to
 every published event on that account, so confirm it is off before launch.
 Test the configured ticket limits with a multi-ticket order and a second
-buyer, then confirm that an abandoned order's seats go back on sale (15
-minutes, or about 40 once payment has started). If
+buyer. An abandoned draft releases its seats after 15 minutes; after a
+Checkout Session is attached, verify that only Stripe's final outcome
+settles the hold, even if the timer has ended. If
 the event collects attendee details, verify that the confirmed order
 shows one group of answers per ticket in the Inbox.
 The standard Contact Form test does not test payment fulfillment.

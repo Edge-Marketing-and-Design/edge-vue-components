@@ -8,6 +8,7 @@ import { groupInbox, inboxSource, INBOX_ACTIONS, selectInboxFolder, summarizeInb
 import { FileText } from 'lucide-vue-next'
 import { postTypeIcons } from '../../lib/cmsPostTypeIcons'
 import { getPostTypes, preparePostTypePage } from '../../lib/cmsPostTypes'
+import { preparePostTypePageForEditor } from '../../lib/cmsPostPageEditor.mjs'
 import { draftPostPreviewContext } from '../../lib/cmsDraftPostPreview'
 import { prepareSitemapSettings, reconcilePostSitemaps } from '../../lib/cmsSitemapSettings'
 import { useStructuredDataTemplates } from '@/edge/composables/structuredDataTemplates'
@@ -3680,7 +3681,9 @@ const isPublishedPageDiff = (pageId) => {
   const publishedPage = publishedPages.value?.[pageId]
   // Publishing stores the prepared post-type page; compare the draft in the same form.
   const rawDraftPage = pages.value?.[pageId]
-  const draftPage = rawDraftPage ? preparePostTypePage(rawDraftPage, pageId) : rawDraftPage
+  const { draft: draftPage, invalid } = preparePostTypePageForEditor(rawDraftPage, pageId)
+  if (invalid)
+    return true
   if (!publishedPage && draftPage) {
     return true
   }
@@ -4046,7 +4049,9 @@ const isAnyPagesDiff = computed(() => {
       return true
     }
     // Publishing stores the prepared post-type page; compare the draft in the same form.
-    const pageData = preparePostTypePage(rawPageData, pageId)
+    const { draft: pageData, invalid } = preparePostTypePageForEditor(rawPageData, pageId)
+    if (invalid)
+      return true
     if (!areEqualNormalized(
       {
         content: pageData.content,

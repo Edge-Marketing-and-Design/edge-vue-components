@@ -5,6 +5,7 @@ import test from 'node:test'
 import { renderTemplateAsync } from '@edgedev/template-engine'
 import { buildPostTypeFields, buildTypedPost, collectPostFields, getPostTypes, postTypeKey, postTypeSchema, preparePostTypePage, postProjection, setPostPath, validateTypedPostMetadata, withPostProjection } from '../lib/cmsPostTypes.js'
 import { postSectionEntries } from '../lib/cmsPostSectionEntries.mjs'
+import { preparePostTypePageForEditor } from '../lib/cmsPostPageEditor.mjs'
 import { postSitemapOptions, reconcilePostSitemaps } from '../lib/cmsSitemapSettings.js'
 const require = createRequire(import.meta.url)
 const noPostTypeSeed = !existsSync(new URL('../../scripts/emulator/seed-post-types.mjs', import.meta.url)) && 'needs the Hub\'s scripts/emulator/seed-post-types.mjs'
@@ -14,6 +15,16 @@ const { refreshPostTypeMetadata } = require('../../functions/helpers/cmsPostType
 const block = (template, extra = {}) => ({ id: 'hero', templateVersion: 2, template, dataSources: { entries: { type: 'collection', path: 'posts' } }, ...extra })
 const page = () => ({ name: 'Stories', post: true, postType: { enabled: true, icon: 'BookOpen' }, content: [block('{{#for entry in source("entries")}}<h2>{{ entry.headline }}</h2>{{{#if {"cond":"entry.featured"}}}}<img src="{{ entry.photo }}">{{{/if}}}{{/for}}')], postContent: [{ id: 'hero', useForCustomPost: true, templateVersion: 2, template: '<h1>{{headline}}</h1><div>{{{body}}}</div>', schema: { headline: { type: 'text', required: true }, body: { type: 'richtext' }, featured: { type: 'boolean', default: false }, photo: { type: 'image' } }, values: { headline: 'Template default' } }], postStructure: [{ id: 'row', columns: [{ id: 'col', span: 12, blocks: ['hero'] }] }] })
 const post = () => ({ name: 'example', title: 'Example', blurb: 'Preview', headline: 'Actual headline', body: '<p>Actual body</p>', featured: false, photo: '' })
+
+test('editor views get a prepared valid page or the unchanged invalid draft; publishing still fails', () => {
+  const draft = page()
+  assert.deepEqual(preparePostTypePageForEditor(draft, 'stories'), { draft: preparePostTypePage(draft, 'stories'), invalid: false })
+  draft.postContent[0].schema.headline.private = true
+  const before = structuredClone(draft)
+  assert.deepEqual(preparePostTypePageForEditor(draft, 'stories'), { draft: before, invalid: true })
+  assert.deepEqual(draft, before)
+  assert.throws(() => preparePostTypePage(draft, 'stories'), /private post field/)
+})
 
 test('types are site-local, use page names/icons, and have case-sensitive stable identities', () => {
   assert.equal(getPostTypes({ a: page(), other: { ...page(), post: false } }).length, 1)

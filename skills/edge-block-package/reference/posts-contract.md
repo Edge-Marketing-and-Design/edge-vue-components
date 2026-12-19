@@ -26,7 +26,10 @@ Template: `{{#for post in source("posts")}} ... {{ post.title }} {{ post.blurb }
 Header: `{{#for post in source("postDoc")}} <h1>{{ post.title }}</h1> ... {{/for}}`.
 Body: `{{#for post in source("postDoc")}}{{{#renderBlocks {"field":"post"} }}}{{/for}}` renders the post's own rows. Authors build articles from Post-typed blocks (rich text, callouts, FAQ); the body block itself never contains article text.
 
-Edit listing metadata from Post Details. For new posts, enable a post type on
+Edit listing metadata from Post Details. Invalid post-type page drafts keep
+their unpublished badge and remain accessible in preview and history;
+publishing still reports the validation error.
+For new posts, enable a post type on
 an index/detail page and choose Post or Event. Only enabled pages get a
 content tab; there is no standalone Posts tab. Draft `postType.legacyPostIds`
 can list existing copied-layout entries in that tab without converting them

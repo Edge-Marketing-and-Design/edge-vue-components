@@ -5628,8 +5628,6 @@ const EVENT_PAYMENT_PURPOSE = 'event-registration'
 const EVENT_HOLD_MS = 15 * 60 * 1000
 // Stripe requires Checkout Sessions to stay open for at least 30 minutes.
 const EVENT_CHECKOUT_MS = 31 * 60 * 1000
-// Keeps seats held while Stripe's final webhook for a session is on its way.
-const EVENT_CHECKOUT_GRACE_MS = 10 * 60 * 1000
 const EVENT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000
 const EVENT_PAYMENT_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const EVENT_REGISTRATION_ORDER_LIMIT = 20
@@ -5793,7 +5791,7 @@ const readEventOrder = async (orgId, data) => {
 }
 
 const eventOrderStatus = (order) => {
-  const lapsed = order.status === 'draft' && order.holdExpiresAt && order.holdExpiresAt <= Date.now()
+  const lapsed = order.status === 'draft' && !order.checkoutSessionId && order.holdExpiresAt && order.holdExpiresAt <= Date.now()
   return lapsed ? 'expired' : order.status
 }
 
@@ -5882,14 +5880,14 @@ const readEventPageUrl = async (orgId, siteId, candidate) => {
   }
 }
 
-// Ticket counts for one event: confirmed tickets, plus holds that lapse on their own.
+// Draft holds lapse on their own. An attached Stripe checkout must settle first.
 const readEventInventory = (snapshot) => {
   const data = snapshot.data() || {}
   const now = Date.now()
   return {
     pricingMode: data.pricingMode || '',
     counts: data.counts || {},
-    holds: Object.fromEntries(Object.entries(data.holds || {}).filter(([, hold]) => hold.until > now)),
+    holds: Object.fromEntries(Object.entries(data.holds || {}).filter(([, hold]) => hold.until === null || hold.until > now)),
   }
 }
 
@@ -5902,7 +5900,7 @@ const writeEventHold = (transaction, refs, order, inventory, until) => {
   if (!eventOrderUsesInventory(order))
     return
   const holds = { ...inventory.holds }
-  if (until)
+  if (until !== 0)
     holds[order.orderId] = { until, tickets: Object.fromEntries(order.tickets.map(ticket => [ticket.id, ticket.quantity])) }
   else
     delete holds[order.orderId]
@@ -5911,7 +5909,7 @@ const writeEventHold = (transaction, refs, order, inventory, until) => {
 
 const closeEventOrder = (transaction, refs, order, inventory) => {
   writeEventHold(transaction, refs, order, inventory, 0)
-  transaction.set(refs.order, { status: 'expired', answers: null, attendees: [] }, { merge: true })
+  transaction.set(refs.order, { status: 'expired', answers: null, attendees: [], expiresAt: new Date(Date.now() + EVENT_DRAFT_TTL_MS) }, { merge: true })
 }
 
 const eventRegistrationInboxEntry = (order, contact, paymentStatus) => {
@@ -5956,7 +5954,7 @@ const confirmEventOrder = (transaction, refs, order, inventory, paymentStatus, f
     writeEventHold(transaction, refs, order, { ...inventory, counts }, 0)
   }
   transaction.set(refs.inbox, entry)
-  transaction.set(refs.order, { status: 'confirmed', answers: null, attendees: [] }, { merge: true })
+  transaction.set(refs.order, { status: 'confirmed', answers: null, attendees: [], expiresAt: new Date(Date.now() + EVENT_PAYMENT_TTL_MS) }, { merge: true })
   return entry.data
 }
 
@@ -6112,7 +6110,7 @@ const settleEventOrder = async ({ orgId, refs, connectionId, stripeMode, session
   const confirmed = await db.runTransaction(async (transaction) => {
     const [saved, inbox] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inbox)])
     const order = saved.data()
-    if (!order || inbox.exists || order.status === 'confirmed' || order.connectionId !== connectionId || order.stripeMode !== stripeMode
+    if (!order || inbox.exists || !['draft', 'processing'].includes(order.status) || order.connectionId !== connectionId || order.stripeMode !== stripeMode
       || !session?.id || order.checkoutSessionId !== session.id)
       return null
     const inventory = readEventInventory(await transaction.get(refs.inventory(order)))
@@ -6128,8 +6126,8 @@ const settleEventOrder = async ({ orgId, refs, connectionId, stripeMode, session
     }
     else if (session.status === 'complete' && order.status === 'draft') {
       // Bank payments can take days to clear; keep the seats until Stripe decides.
-      writeEventHold(transaction, refs, order, inventory, Number.MAX_SAFE_INTEGER)
-      transaction.set(refs.order, { status: 'processing' }, { merge: true })
+      writeEventHold(transaction, refs, order, inventory, null)
+      transaction.set(refs.order, { status: 'processing', expiresAt: null }, { merge: true })
     }
     return null
   })
@@ -6188,8 +6186,13 @@ const startEventPayment = async (orgId, data) => {
   if (!config.publishableKey)
     throw new HttpsError('failed-precondition', 'This event can’t take payments yet. Its Stripe account needs a publishable key.')
   const payment = (current, session) => ({ ...eventOrderView(current), clientSecret: session.client_secret, publishableKey: config.publishableKey })
-  if (order.checkoutSessionId)
-    return payment(order, await askStripeForPayment(stripe.checkout.sessions.retrieve(order.checkoutSessionId)))
+  if (order.checkoutSessionId) {
+    const session = await askStripeForPayment(stripe.checkout.sessions.retrieve(order.checkoutSessionId))
+    if (session.status === 'open')
+      return payment(order, session)
+    await settleEventOrder({ orgId, refs, connectionId: order.connectionId, stripeMode: order.stripeMode, session })
+    return eventOrderView((await refs.order.get()).data())
+  }
 
   assertEventAcceptsRegistration(await refs.siteRef.collection('published_posts').doc(order.eventPostId).get())
   const holdExpiresAt = Date.now() + EVENT_CHECKOUT_MS
@@ -6198,7 +6201,7 @@ const startEventPayment = async (orgId, data) => {
     assertEventOrderOpen(current.data())
     if (current.data().checkoutSessionId)
       return
-    writeEventHold(transaction, refs, order, readEventInventory(inventory), holdExpiresAt + EVENT_CHECKOUT_GRACE_MS)
+    writeEventHold(transaction, refs, order, readEventInventory(inventory), holdExpiresAt)
     transaction.set(refs.order, { holdExpiresAt, expiresAt: new Date(Date.now() + EVENT_PAYMENT_TTL_MS) }, { merge: true })
   })
   const { email } = eventContact(order)
@@ -6227,10 +6230,16 @@ const startEventPayment = async (orgId, data) => {
     },
   }))
   const current = await db.runTransaction(async (transaction) => {
-    const latest = (await transaction.get(refs.order)).data()
-    if (latest.status !== 'draft' || latest.checkoutSessionId)
+    const [snapshot, inventorySnapshot] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(order))])
+    const latest = snapshot.data()
+    if (eventOrderStatus(latest) !== 'draft' || latest.checkoutSessionId)
       return latest
-    transaction.set(refs.order, { checkoutSessionId: session.id }, { merge: true })
+    const inventory = readEventInventory(inventorySnapshot)
+    if (!Object.hasOwn(inventory.holds, order.orderId))
+      return latest
+    // Attach the session and make the hold non-expiring before exposing the client secret.
+    writeEventHold(transaction, refs, latest, inventory, null)
+    transaction.set(refs.order, { checkoutSessionId: session.id, expiresAt: null }, { merge: true })
     return { ...latest, checkoutSessionId: session.id }
   })
   if (current.checkoutSessionId === session.id)
@@ -6238,6 +6247,8 @@ const startEventPayment = async (orgId, data) => {
   // Another tab got there first, or the order was cancelled. This session was never shown.
   await stripe.checkout.sessions.expire(session.id).catch(() => logger.warn('An unused event checkout could not be expired immediately'))
   assertEventOrderOpen(current)
+  if (!current.checkoutSessionId)
+    throw new HttpsError('failed-precondition', 'This registration expired. Start again from the event page.')
   return payment(current, await askStripeForPayment(stripe.checkout.sessions.retrieve(current.checkoutSessionId)))
 }
 

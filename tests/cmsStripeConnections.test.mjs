@@ -450,7 +450,7 @@ test('the hold extends once for checkout; expiry frees seats and bank payments k
     return key
   }
   const first = await begin('000000000001')
-  clock.offset = 20 * 60 * 1000
+  clock.offset = 45 * 60 * 1000
   assert.equal((await order('read', first)).status, 'draft')
   await assert.rejects(start('paid', [{ quantity: 1 }], '000000000002'), { code: 'resource-exhausted' })
   await stripeEvent(0, { type: 'checkout.session.expired', status: 'expired', payment_status: 'unpaid' })
@@ -465,6 +465,25 @@ test('the hold extends once for checkout; expiry frees seats and bank payments k
   await stripeEvent(1, { type: 'checkout.session.async_payment_failed', status: 'complete', payment_status: 'unpaid' })
   assert.equal((await order('read', second)).status, 'expired')
   assert.equal((await start('paid', [{ quantity: 1 }], '000000000005')).status, 'draft')
+})
+
+test('a late paid webhook cannot sell the same seat twice', async () => {
+  const { docs, add, order, start, stripeEvent, clock, stored, inbox } = fixture()
+  await add(acctA)
+  setEvent(docs, { maxTickets: 1 })
+  const first = await start('paid', [{ quantity: 1 }])
+  const key = { orderId: first.orderId, orderSecret: first.orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  await order('startPayment', key)
+  assert.equal(stored(`event-orders/${first.orderId}`).expiresAt, null)
+  clock.offset = 2 * 60 * 60 * 1000
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000002'), { code: 'resource-exhausted' })
+  await stripeEvent(0, paidComplete)
+  assert.equal(inbox(first.orderId).paymentStatus, 'paid')
+  assert.equal(stored('sandbox-inventory/paid').counts.single, 1)
+  assert.equal(Object.keys(stored('sandbox-inventory/paid').holds).length, 0)
+  assert.ok(stored(`event-orders/${first.orderId}`).expiresAt > 0)
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000003'), { code: 'resource-exhausted' })
 })
 
 test('the confirmation page can confirm directly with Stripe, and a paid order cannot be cancelled', async () => {

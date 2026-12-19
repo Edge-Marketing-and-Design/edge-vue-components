@@ -4,6 +4,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { buildPostEntryPreviewBlock } from '../../lib/cmsPostEntryPreview'
 import { preparePostTypePage } from '../../lib/cmsPostTypes'
+import { preparePostTypePageForEditor } from '../../lib/cmsPostPageEditor.mjs'
 import { draftPostPreviewContext } from '../../lib/cmsDraftPostPreview'
 import { buildCmsPublishedPageUrl, buildCmsSitePreviewUrl, findCmsPageRoute } from '../../lib/cmsPublishedSitePreview'
 import { reviewUuid } from '../../lib/cmsSiteReviewFrame'
@@ -842,7 +843,9 @@ const customTypeDetailPreview = (doc, blockId) => {
     .map(([, post]) => post)
   const selected = previewRouteLastSegment.value ? entries.find(post => post.name === previewRouteLastSegment.value) : entries[0]
   const previewPage = { ...doc, postContent: (doc.postContent || []).map(block => block.id === blockId ? { ...block, useForCustomPost: true } : block) }
-  return buildPostEntryPreviewBlock(preparePostTypePage(previewPage, props.page), blockId, selected || {})
+  const { draft, invalid } = preparePostTypePageForEditor(previewPage, props.page)
+  // An invalid layout cannot bind a sample post safely; keep the normal block preview.
+  return invalid ? null : buildPostEntryPreviewBlock(draft, blockId, selected || {})
 }
 
 const openRouteLastSegmentDialog = () => {
@@ -1713,7 +1716,9 @@ const isPublishedPageDiff = (pageId) => {
   const publishedPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/published`]?.[pageId]
   // Publishing stores the prepared post-type page; compare the draft in the same form.
   const rawDraftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
-  const draftPage = rawDraftPage ? preparePostTypePage(rawDraftPage, pageId) : rawDraftPage
+  const { draft: draftPage, invalid } = preparePostTypePageForEditor(rawDraftPage, pageId)
+  if (invalid)
+    return true
   if (!publishedPage && draftPage) {
     return true
   }
@@ -1981,7 +1986,7 @@ function resolveSyncedPageDoc(doc) {
     ...(Array.isArray(nextDoc.postContent) ? nextDoc.postContent.map(block => block?.blockId).filter(Boolean) : []),
   ]
   nextDoc.blockIds = [...new Set(blockIds)]
-  return preparePostTypePage(nextDoc, props.page)
+  return preparePostTypePageForEditor(nextDoc, props.page).draft
 }
 
 function buildComparablePageBlock(block) {

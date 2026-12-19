@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-17, multi-step registration orders, Stripe sandbox mode, mixed order/attendee fields, entered ticket prices and published intake validation; post list metadata remains unchanged
+Last verified: 2026-12-18, ticket settlement holds and post-type publish badges; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -230,8 +230,10 @@ registration. Active scheduled events only; restricted posts must use an
 external link. Paid events use the amount entered in the Hub, not a
 Stripe catalog item. Registration is a multi-step order kept privately in the
 Hub. Starting one copies the event's questions and prices and holds its seats
-for 15 minutes; starting payment extends the hold to about 30 minutes, and an
-unfinished order's seats go back on sale by themselves. Answers are saved at
+for 15 minutes. Drafts without a Checkout Session can release seats by
+timeout. After a session is attached, neither the hold nor the order
+expires locally: Stripe must confirm payment, expiration, or failure.
+Answers are saved at
 each step. Payment uses Stripe embedded checkout, so the account needs a
 publishable key. Only confirmed orders reach the Inbox, with `tickets` (label
 and quantity) and, per attendee, `ticketLabel`. When the selected Stripe account is in sandbox
@@ -243,6 +245,11 @@ attendee questions once per ticket, on separate steps. The renderer
 must adopt the event registration contract before these forms go public.
 
 ## Page-defined custom post types
+
+Publish badges compare the prepared draft to the published layout. Invalid
+drafts count as unpublished changes. Page history can show and restore an
+invalid draft, and detail previews show the normal block without binding a
+sample post if preparation fails. Publishing still reports the validation error.
 
 An ordinary site's index/detail page (`post: true`) can opt into
 `postType: { enabled: true, icon: 'BookOpen' }`. Its stable page ID identifies
