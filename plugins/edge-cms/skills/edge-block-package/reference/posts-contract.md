@@ -2,6 +2,7 @@
 
 - Published posts live at `organizations/{orgId}/sites/{siteId}/published_posts/{postId}` and are mirrored to KV as collection `posts` with `uniqueKey: "{orgId}:{siteId}"`.
 - Indexed (usable in `queryItems`): `name` (slug), `tags` (one key per tag), `type` (`post` | `event` | a custom post type's `custom-...` key), month buckets, event start/end/isPast.
+- Each `queryItems` key is a separate KV lookup and the results are unioned (OR). Put the narrowest key in `queryItems` (the slug on a detail page) and narrow further with `query` rules (AND), e.g. `type`. Never pair `type` with `name` in `queryItems`: the type lookup returns every post of that type.
 - Metadata (available to lists without `canonical: true`): `title`, `blurb`, `name`, `type`, `featuredImage` (single URL), `doc_created_at` (publish time in milliseconds), `tags`, `event.{startAt,endAt,isPast,locationName}`.
 - Hub editor fields: Title (required), Name = slug (generated, editable), Preview text (optional in the Hub editor, max 250 chars; older blurbs are capped at 250 in list metadata), Featured Image (media manager), Publish At (sets `publishedAt`; `doc_created_at` follows it), Tags (free multi-select), Post Type, and a block-based body stored as `content` + `structure` for copied-layout posts. Add New opens Post Details before the page-defined entry editor.
 

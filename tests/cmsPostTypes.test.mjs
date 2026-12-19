@@ -82,7 +82,32 @@ test('the installed renderer renders a values-only post with its page template u
   assert.match(html, /Actual body/)
   assert.ok(!html.includes('Template default'))
   assert.deepEqual(preparePostTypePage(definition, 'a'), definition, 'preparation is idempotent')
-  assert.equal(definition.postContent[0].meta.cmsPost.queryItems.type, saved.type)
+  const source = definition.postContent[0].dataSources.cmsPost
+  assert.deepEqual(source.queryItems, { name: '{routeLastSegment}' }, 'the detail lookup is by slug only, since queryItems are unioned')
+  assert.deepEqual(source.query, [{ field: 'type', operator: '==', value: saved.type }], 'the post type narrows the slug matches')
+  assert.deepEqual(definition.postContent[0].meta.cmsPost.queryItems, { name: '{routeLastSegment}' })
+})
+test('a page saved with the old type-and-slug lookup is re-prepared to a slug lookup with a type filter', () => {
+  const definition = preparePostTypePage(page(), 'a')
+  const detail = definition.postContent[0]
+  const type = postTypeKey('a')
+  detail.dataSources.cmsPost.queryItems = { type, name: '{routeLastSegment}' }
+  delete detail.dataSources.cmsPost.query
+  detail.meta.cmsPost.queryItems = { type, name: '{routeLastSegment}' }
+  const prepared = preparePostTypePage(definition, 'a').postContent[0]
+  assert.deepEqual(prepared.dataSources.cmsPost.queryItems, { name: '{routeLastSegment}' })
+  assert.deepEqual(prepared.dataSources.cmsPost.query, [{ field: 'type', operator: '==', value: type }])
+  assert.deepEqual(prepared.meta.cmsPost.queryItems, { name: '{routeLastSegment}' })
+})
+test('a listing keeps the type as its only lookup, and other lookups get the type as a filter', () => {
+  const type = postTypeKey('a')
+  const listing = extra => ({ post: true, postType: { enabled: true }, content: [block('{{#for p in source("entries")}}{{p.title}}{{/for}}', { dataSources: { entries: { type: 'collection', path: 'posts', queryItems: extra } } })], postContent: [] })
+  const plain = preparePostTypePage(listing(undefined), 'a').content[0].dataSources.entries
+  assert.deepEqual(plain.queryItems, { type })
+  assert.equal(plain.query, undefined)
+  const tagged = preparePostTypePage(listing({ tags: 'Meaning' }), 'a').content[0].dataSources.entries
+  assert.deepEqual(tagged.queryItems, { tags: 'Meaning' })
+  assert.deepEqual(tagged.query, [{ field: 'type', operator: '==', value: type }])
 })
 test('publishing projection adds required dynamic fields using the existing metadata contract', () => {
   const definition = preparePostTypePage(page(), 'a')

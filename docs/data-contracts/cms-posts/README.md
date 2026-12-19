@@ -269,6 +269,14 @@ Enabling a type on a legacy section scopes its published post sources to the
 new type, so migrate its entries and verify its routes before publishing the
 converted page.
 
+The Hub prepares each published post source on a post-type page. Every
+`queryItems` key is its own KV lookup and the results are unioned, so the type
+is never paired with another lookup key. A marked detail block gets
+`queryItems: { name: "{routeLastSegment}" }` with the type as a
+`query: [{ field: "type", operator: "==", value: "custom-..." }]` filter, and
+`limit: 1`. A listing with no other lookup keys uses `queryItems: { type }`;
+one with other keys (such as `tags`) keeps them and gets the type filter.
+
 Page Settings opened from either the site menu or the page preview exposes
 the Index/Detail checkbox. **Enable as a post type** is shown only while that
 page's `post` checkbox is checked, with its icon and **Post** or **Event**
