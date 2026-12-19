@@ -1711,7 +1711,9 @@ watch(headObject, (newHeadElements) => {
 
 const isPublishedPageDiff = (pageId) => {
   const publishedPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/published`]?.[pageId]
-  const draftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
+  // Publishing stores the prepared post-type page; compare the draft in the same form.
+  const rawDraftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
+  const draftPage = rawDraftPage ? preparePostTypePage(rawDraftPage, pageId) : rawDraftPage
   if (!publishedPage && draftPage) {
     return true
   }

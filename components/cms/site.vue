@@ -3678,7 +3678,9 @@ const _formatTimestamp = (input) => {
 
 const isPublishedPageDiff = (pageId) => {
   const publishedPage = publishedPages.value?.[pageId]
-  const draftPage = pages.value?.[pageId]
+  // Publishing stores the prepared post-type page; compare the draft in the same form.
+  const rawDraftPage = pages.value?.[pageId]
+  const draftPage = rawDraftPage ? preparePostTypePage(rawDraftPage, pageId) : rawDraftPage
   if (!publishedPage && draftPage) {
     return true
   }
