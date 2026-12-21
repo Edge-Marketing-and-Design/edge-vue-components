@@ -440,8 +440,12 @@ In the order of `plan.md`'s page tree (parents first):
    tags, recorded in `ledger.terms`), `featuredImage` (Hub URL), then its
    body: the converted layout (a builder-made post) or its rendered `html`
    through `rewriteHtml` as a rich text block (`post.placeBlock`).
-3. A post's date can't be set by an operation: list the original dates in
-   the report for the person (publishing sets them in the Hub).
+3. A post's date can't be set by an operation. Record each post's original
+   date (`ledger.posts[<wp id>].date`, ISO 8601) and whether it is a
+   migration stamp. An organization admin then publishes the posts with those
+   dates through `cmsPublishImportedPosts` (posts contract), in batches of
+   50, dry run first; agents never call it. Without it, list the dates in the
+   report for the person.
 4. Record `ledger.posts[<wp id>]`.
 
 ## 12. Custom post types (and products, events, courses)

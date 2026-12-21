@@ -21,8 +21,17 @@ is in `edge/docs/data-contracts/cms-sites-and-pages/`; the blocks in
 
 The Hub's post editor (`edge/components/cms/posts.vue`) writes both through
 `edgeFirebase.storeDoc` and `changeDoc`; the wrapper adds `last_updated`,
-`uid` and `doc_created_at`. The scheduled publisher, and a Hub's own
-importer where it has one, write them from the Functions. The CMS operations (`post.*`,
+`uid` and `doc_created_at`. The scheduled publisher, a Hub's own
+importer where it has one, and `cmsPublishImportedPosts` write them from the
+Functions. `cmsPublishImportedPosts` (`edge/functions/cmsPostImport.js`,
+organization admins only) publishes imported drafts with their original
+dates: per post `{ postId, publishedAt, hidePublishedDate? }`, at most 50 a
+call, a dry run unless `dryRun: false`. It builds the snapshot as the
+scheduled publisher does (custom post type entries through their published
+type page), sets the same `publishedAt`, `doc_created_at` and
+`hidePublishedDate` on the draft, removes a schedule, skips a post already
+published with the same date and leaves one published with another date
+unless `republish: true`. Events are refused. The CMS operations (`post.*`,
 `edge/docs/data-contracts/cms-operations/README.md`) write drafts only, shaped as
 the editor saves them.
 
@@ -33,8 +42,8 @@ the editor saves them.
 `hidePublishedDate` (boolean, optional) is `true` when the post's
 publication date is not public. Its `publishedAt` and `doc_created_at` are
 then ordering-only values: no date is shown and the JSON-LD has no
-`datePublished`/`dateModified`. There is no editor control; an importer or a
-backfill script sets it. Operations never write it.
+`datePublished`/`dateModified`. There is no editor control; an importer,
+`cmsPublishImportedPosts` or a backfill script sets it. Operations never write it.
 
 The published snapshot is the draft with its synced instances resolved to
 the library's current definition, `publishAt` and `publishAtTimezone`

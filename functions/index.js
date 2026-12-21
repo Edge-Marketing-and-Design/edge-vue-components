@@ -15,4 +15,6 @@ exports.setAgentContractNote = require('./cmsAgentContractNotes').setAgentContra
 exports.clearAgentContractNote = require('./cmsAgentContractNotes').clearAgentContractNote
 // The one-time upload links of cms_upload_media (local files).
 exports.cmsAgentMediaUpload = require('./cmsAgentMedia').agentMediaUpload
+// Publishes imported draft posts with their original dates (admins, batches of 50).
+exports.cmsPublishImportedPosts = require('./cmsPostImport').publishImportedPosts
 // END EXTRA EDGE functions
