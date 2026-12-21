@@ -45,7 +45,7 @@ const fieldSummary = computed(() => {
         @update:model-value="value => set({ event: value === 'event' })"
       />
       <p v-if="modelValue.event" class="text-xs text-muted-foreground">
-        Events include dates, location, and registration settings. To collect registrations, mark a form on the detail layout as the event registration form.
+        Events include dates, location, and registration. Build each event’s form in its Registration tab.
       </p>
       <div class="space-y-2">
         <span id="post-type-icon-label" class="text-sm font-medium">Menu icon</span>

@@ -8,6 +8,7 @@ import { groupInbox, inboxSource, INBOX_ACTIONS, selectInboxFolder, summarizeInb
 import { FileText } from 'lucide-vue-next'
 import { postTypeIcons } from '../../lib/cmsPostTypeIcons'
 import { getPostTypes, preparePostTypePage } from '../../lib/cmsPostTypes'
+import { preparePostTypePageForEditor } from '../../lib/cmsPostPageEditor.mjs'
 import { draftPostPreviewContext } from '../../lib/cmsDraftPostPreview'
 import { prepareSitemapSettings, reconcilePostSitemaps } from '../../lib/cmsSitemapSettings'
 import { useStructuredDataTemplates } from '@/edge/composables/structuredDataTemplates'
@@ -131,7 +132,7 @@ const copyPublishedSitePreview = async () => {
 const router = useRouter()
 const route = useRoute()
 
-const SUBMISSION_IGNORE_FIELDS = new Set(['orgId', 'siteId', 'pageId', 'blockId', 'spam', 'aiSpamConclusion', 'aiSpamReason', 'aiSpamConfidence', 'formSource', 'eventPostId', 'eventTitle', 'registrationMode', 'paymentStatus'])
+const SUBMISSION_IGNORE_FIELDS = new Set(['orgId', 'siteId', 'pageId', 'blockId', 'spam', 'aiSpamConclusion', 'aiSpamReason', 'aiSpamConfidence', 'formSource', 'eventPostId', 'eventTitle', 'registrationMode', 'paymentStatus', 'sandbox'])
 
 const state = reactive({
   filter: '',
@@ -779,7 +780,7 @@ const collectSubmissionEntries = (data) => {
   }
 
   Object.entries(data).forEach(([key, value]) => {
-    if (key === 'fields' || key === 'formFields' || key === 'formData')
+    if (key === 'fields' || key === 'formFields' || key === 'formData' || key === 'attendees' || key === 'tickets')
       return
     addEntry(key, value)
   })
@@ -3678,7 +3679,11 @@ const _formatTimestamp = (input) => {
 
 const isPublishedPageDiff = (pageId) => {
   const publishedPage = publishedPages.value?.[pageId]
-  const draftPage = pages.value?.[pageId]
+  // Publishing stores the prepared post-type page; compare the draft in the same form.
+  const rawDraftPage = pages.value?.[pageId]
+  const { draft: draftPage, invalid } = preparePostTypePageForEditor(rawDraftPage, pageId)
+  if (invalid)
+    return true
   if (!publishedPage && draftPage) {
     return true
   }
@@ -4038,11 +4043,15 @@ onBeforeUnmount(() => {
 const isAnyPagesDiff = computed(() => {
   const pagesData = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`] || {}
   const publishedData = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/published`] || {}
-  for (const [pageId, pageData] of Object.entries(pagesData)) {
+  for (const [pageId, rawPageData] of Object.entries(pagesData)) {
     const publishedPage = publishedData?.[pageId]
     if (!publishedPage) {
       return true
     }
+    // Publishing stores the prepared post-type page; compare the draft in the same form.
+    const { draft: pageData, invalid } = preparePostTypePageForEditor(rawPageData, pageId)
+    if (invalid)
+      return true
     if (!areEqualNormalized(
       {
         content: pageData.content,
@@ -4935,7 +4944,7 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                           <span v-else class="hidden xl:block" aria-hidden="true" />
                           <span class="flex min-w-0 flex-wrap items-center gap-2 pl-4 text-xs text-muted-foreground xl:justify-end xl:pl-0">
                             <Badge v-if="isSpamSubmission(item)" variant="destructive">Spam</Badge>
-                            <Badge v-if="item.data?.paymentStatus === 'paid'" variant="outline">Paid</Badge>
+                            <Badge v-if="item.data?.paymentStatus === 'paid' || item.data?.sandbox" variant="outline">{{ item.data.sandbox ? 'Sandbox' : 'Paid' }}</Badge>
                             <span>{{ formatSubmissionTimestamp(item.timestamp) }}</span>
                             <ChevronRight class="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" aria-hidden="true" />
                           </span>
@@ -4960,7 +4969,13 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                 <div v-if="selectedSubmission" class="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
                   <div v-if="selectedSubmission.action === 'Event Registration' || isSpamSubmission(selectedSubmission)" class="flex flex-wrap gap-2">
                     <Badge v-if="selectedSubmission.action === 'Event Registration'" variant="outline">
-                      {{ selectedSubmission.data?.paymentStatus === 'paid' ? 'Paid registration' : 'Free registration' }}
+                      {{ selectedSubmission.data?.paymentStatus === 'paid' ? (selectedSubmission.data.sandbox ? 'Sandbox payment' : 'Paid registration') : (selectedSubmission.data?.sandbox ? 'Sandbox free registration' : 'Free registration') }}
+                    </Badge>
+                    <Badge v-if="selectedSubmission.action === 'Event Registration' && selectedSubmission.data?.quantity" variant="secondary">
+                      {{ selectedSubmission.data.quantity }} {{ selectedSubmission.data.quantity === 1 ? 'ticket' : 'tickets' }}
+                    </Badge>
+                    <Badge v-for="ticket in selectedSubmission.data?.tickets || []" :key="ticket.label" variant="secondary">
+                      {{ ticket.quantity }} × {{ ticket.label }}
                     </Badge>
                     <Badge v-if="isSpamSubmission(selectedSubmission)" variant="destructive">
                       Spam
@@ -4976,6 +4991,15 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                       </dd>
                     </div>
                   </dl>
+                  <section v-for="(attendee, index) in selectedSubmission.data?.attendees || []" :key="index" class="space-y-2">
+                    <h3 class="text-sm font-semibold">Attendee {{ index + 1 }}<template v-if="attendee.ticketLabel"> · {{ attendee.ticketLabel }}</template></h3>
+                    <dl class="grid gap-3 sm:grid-cols-2">
+                      <div v-for="field in attendee.fields" :key="field.id" class="min-w-0 rounded-lg border bg-muted/15 p-3">
+                        <dt class="break-words text-xs font-semibold text-muted-foreground">{{ field.name }}</dt>
+                        <dd class="mt-1 whitespace-pre-wrap break-words text-sm">{{ formatSubmissionValue(field.value) }}</dd>
+                      </div>
+                    </dl>
+                  </section>
                   <details v-if="contactSpamClassifierEnabled && (isSpamSubmission(selectedSubmission) || selectedSubmission.data?.aiSpamConclusion)" class="rounded-lg border p-3 text-xs">
                     <summary class="cursor-pointer font-semibold">
                       Spam classification

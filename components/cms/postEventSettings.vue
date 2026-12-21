@@ -4,9 +4,6 @@ const props = defineProps({
   registration: { type: Object, default: null },
   site: { type: String, required: true },
   disabled: { type: Boolean, default: false },
-  registrationBlocks: { type: Array, default: () => [] },
-  publishedRegistrationBlocks: { type: Array, default: () => [] },
-  registrationTheme: { type: Object, default: null },
 })
 const emit = defineEmits(['update:modelValue', 'update:registration'])
 </script>
@@ -29,7 +26,6 @@ const emit = defineEmits(['update:modelValue', 'update:registration'])
     <TabsContent value="registration" class="mt-0 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
       <edge-cms-event-registration-fields
         :model-value="props.registration" :legacy-url="props.modelValue.registrationUrl" :site="props.site" :disabled="props.disabled"
-        :registration-blocks="props.registrationBlocks" :published-registration-blocks="props.publishedRegistrationBlocks" :registration-theme="props.registrationTheme"
         @update:model-value="emit('update:registration', $event)"
         @update:legacy-url="emit('update:modelValue', { ...props.modelValue, registrationUrl: $event })"
       />

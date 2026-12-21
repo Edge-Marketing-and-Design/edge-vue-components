@@ -106,6 +106,13 @@ change a source path or embed sample values to enable this preview behavior.
 
 ## Input mapping
 
+In event Detail layouts, registration helper attributes are markup hooks,
+not schema inputs. Ticket amounts, capacity and registration questions come
+from the published event, not from the block's editable values. Read
+`cms_contract` kind `blocks`, section **Event registration helper**, for
+the copyable markup. Use a normal Post block, leave Override Block off, and
+keep its live controls hidden or disabled until the renderer activates them.
+
 Use these classifications:
 
 - fixed structural copy: keep literal in the template;
@@ -147,7 +154,7 @@ default. The blocks contract ("Input types") is the full reference.
 - A background video covers its nearest positioned ancestor. Render it
   inside an element with `relative` (or another positioning class), and give
   content that sits on top its own `relative` and a `z-` class.
-- Agents can't upload or choose videos: `cms_upload_media` takes images only,
+- Agents can't upload or choose videos: `cms_upload_media` takes images and PDFs only,
   and a value must be a processed Cloudflare Stream iframe from the Hub's
   picker. Leave the value empty, and list each video for a person to pick in
   the Hub (field, block, page, the source video). Never put a YouTube, Vimeo,
@@ -203,6 +210,21 @@ form; outside addresses (`https://`, `mailto:`, `tel:`, `#section`) are kept.
   stay `text`.
 - The address doesn't follow a page renamed or moved later; the picker shows
   a warning for an address no page uses.
+
+### Embedded article blocks
+
+A richtext Article field can interleave prose with static Template v2 block
+snapshots. Use the article toolbar's Insert or edit CMS block; array fields
+stay editable in the normal block field editor. Reopening an embed edits its
+saved definition and values, not the latest library revision. The richtext value remains
+an HTML string containing visible rendered HTML and a versioned, URI-encoded
+snapshot attribute. Use the shared cmsEmbeddedBlocks helpers rather than
+inventing the serialization. Only static, non-synced, non-override blocks are
+supported; no data sources, scripts, forms, players or nested embeds. The
+blocks contract's Embedded article blocks section defines bounds and editing
+behavior. Public output uses saved HTML and does not follow library releases.
+Deploy the Hub editor support before migrating existing posts. No template
+engine or public renderer change is needed.
 
 ## Markup and accessibility
 

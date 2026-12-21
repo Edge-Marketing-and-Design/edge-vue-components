@@ -20,11 +20,11 @@ Shared Edge source: `edge/functions/agentGuide/cms-agent-guide.md`.
   reads in the read audit. Lose access in the Hub and the tools stop too.
 - **Some things stay in the Hub:** domains and apex forwarding; renaming and
   deleting pages; deleting posts and custom post entries; members-only
-  content, users and the site AI; videos and files; publishing, scheduling
+  content, users and the site AI; videos and files other than PDFs; publishing, scheduling
   and unpublishing (pages, posts and entries) and a post's dates; releasing
   blocks; applying theme proposals.
-- **Images come from the Hub's media.** Upload them with `cms_upload_media`
-  and place the Hub URL it returns. Never leave a link to another site (an
+- **Images and PDFs come from the Hub's media.** Upload them with
+  `cms_upload_media` and place the Hub URL it returns. Never leave a link to another site (an
   old site, a CDN, a stock photo URL) in a block or a value.
 
 ## Start
@@ -142,6 +142,22 @@ API, an import, a feed, or another system.
 
 A person publishes the defining page, then each entry, in the Hub.
 
+## Event registration helper
+
+- Read `cms_contract` kind `blocks`, section **Event registration helper**
+  for the full HTML example, and kind `posts`, section **Event registration**
+  for the event-owned settings.
+- Create or reuse a normal Template v2 Post block with
+  `data-cms-registration`. Use the site's styling. With
+  `page.placeBlock`, place it on the event type's defining page with
+  `area: "post"`; leave `useForCustomPost` off. Do not use the old picker
+  override, a Vue override, or the contact-form helper.
+- The editor configures the questions, ticket prices, capacity and payment
+  account on the event in the Hub. Do not write these into the block schema
+  or hardcode checkout URLs. Keep the preview inert and the live form
+  hidden until the renderer initializes it. Check and save the draft;
+  a person publishes and verifies registration on the public renderer.
+
 ## Interactive collection blocks
 
 Prefer generic collectionFilter/collectionOptions/paired collectionResults
@@ -212,31 +228,36 @@ site (its default pages and menus) or a page or post is created from one.
   pages and sites get the change. `cms_site_readiness` with `siteId:
   "templates"` checks the templates' blocks.
 
-## Add images
+## Add images and PDFs
 
 1. **Look first.** `cms_find_media` finds what the organization already has,
-   by name `query`, `tags`, `siteId`, or the `sourceUrl` an agent uploaded it
-   from. Reuse a match.
+   by name `query`, `kind` (`image` or `pdf`), `tags`, `siteId`, or the
+   `sourceUrl` an agent uploaded it from. Reuse a match.
 2. **Upload.** `cms_upload_media` with `tags` (at least one; use the image
    field's `tags` option when it has one, so its picker shows the image), the
    `siteId` the images are for, and up to 10 `sources`:
-   - `{ "url": "https://…" }`: a public image the server fetches (an old
-     site's image). Private and internal addresses are refused.
+   - `{ "url": "https://…" }`: a public image or PDF the server fetches (an
+     old site's image or download). Private and internal addresses are refused.
    - `{ "localFile": { "name": "team.jpg", "size": 182044 } }`: a file on
      your machine. The answer has a one-time `upload` link (15 minutes); PUT
      the file to it with `upload.curl`. The bytes never go through the tool
      call, so don't paste base64 (it's refused).
 
-   JPEG, PNG, GIF and WebP, up to 10 MB and 12,000 px a side. SVG is refused:
-   convert it to PNG first. An image already uploaded (same URL or same
-   bytes) comes back with `deduplicated: true`.
+   JPEG, PNG, GIF and WebP, up to 10 MB and 12,000 px a side, and PDF up to
+   25 MB; the type comes from the file's bytes and each result has `kind`
+   (`image` or `pdf`). SVG is refused: convert it to PNG first. A file
+   already uploaded (same URL or same bytes) comes back with
+   `deduplicated: true`. Each organization has 800 new agent uploads a day
+   (`daily-limit` past that); deduplicated files don't count.
 3. **Wait for "ready".** Cloudflare makes the image's variants in a few
    seconds; the upload waits up to `waitSeconds` (30). Anything still
    `processing`: call `cms_find_media` with its `fileIds` until it is
-   `ready`. Place only a ready image.
+   `ready`. Place only a ready file.
 4. **Place it.** Set the image field to `url` (the `public` variant), or
-   `variants[variant]` when the field sets a `variant`. Never use the R2
-   original.
+   `variants[variant]` when the field sets a `variant`. Never use an image's
+   R2 original. A PDF has no variants: its `url` is the Hub's file URL; use
+   it for links and downloads. Like a PDF uploaded in the Hub, it also gets
+   page images for the flipbook viewer.
 
 `cms_site_readiness` reports `media.external-image` for every image URL left
 on another host, with the page, instance and field.

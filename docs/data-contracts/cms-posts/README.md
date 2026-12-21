@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-16, local registration form preview and published form validation; post list metadata remains unchanged
+Last verified: 2026-12-21, registration HTML helpers, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -123,6 +123,17 @@ with `path: "posts"` and `uniqueKey: "{orgId}:{siteId}"`:
 The field names and the listing and detail sources are spelled out in the
 `edge-block-package` skill's `reference/posts-contract.md`.
 
+## Embedded blocks in article fields
+
+A string-valued richtext Article field can contain editable static CMS block
+snapshots interleaved with normal prose. This does not turn a custom post into
+a copied-layout post or permit post.placeBlock on values-only posts. Use
+post.update fields.values to update the existing richtext field. The blocks
+contract's Embedded article blocks section owns snapshot encoding, bounds,
+sanitization and editor requirements. The whole field continues to render via
+richtext(); no library lookup, post-type schema migration or renderer change
+is added. Deploy the preserving Hub editor before migrating content.
+
 ## Consumers
 
 - **Hub:** `edge/components/cms/posts.vue` (editor, publish, schedule,
@@ -194,46 +205,72 @@ Each Hub lists the tests in its own checkout under "This Hub". Shared:
 
 ## Event registration
 
+Registration placement uses a normal Detail block with the
+`data-cms-registration` helper hooks. The block controls the markup and
+styling; the event controls prices, capacity, and questions. There is no
+built-in picker entry or required Vue override. See the event registration
+helper handoff for the exact attributes.
+
 Both editors keep title, slug, preview text, tags, type, and featured image
 in **Post Details**, leaving the main canvas for content. Event posts also
-have a separate **Event Details → Registration** panel for the registration
-method and payment settings. Place an ordinary block with one simple HTML
-form on the Event post type’s Detail layout. In the placed block’s settings,
-select **Use as the event registration form** and save the block and page.
-This is instance-owned and mutually exclusive with **Use for custom posts**.
-Keep input names stable when changing labels or order.
+have a separate **Event Details → Registration** tab. For Free and Paid
+events, add, edit, or reorder the questions there. The form belongs to
+that event, not its detail layout. Set each question to **Per order** or
+**Per attendee**. The field builder is hidden for No
+registration and External link.
 
-For Free and Paid events, **Event Details → Registration** shows a read-only
-preview of the one marked form from the saved detail layout. The preview
-cannot submit, notes unpublished layout changes, and warns when the form is
-missing or ambiguous. It is hidden for No registration and External link.
+The canonical post carries `eventRegistration`: `mode` (`none`, `external`,
+`free`, or `paid`), `url`, ordered `fields` (`id`, `label`, `type`,
+`scope` (`order` or `attendee`), `required`, and dropdown `options`). Paid
+tickets have a separate **Tickets & Pricing** tab in the editor:
 
-The event's
-canonical post carries `eventRegistration`: `mode` (`none`, `external`,
-`free`, or `paid`), `url`, and the paid `connectionId` and
-`priceId`. This is not list metadata and does not contain credentials or
+- `pricingMode: "single"` is the default: `connectionId`, `currency`,
+  a decimal-string `amount` in major currency units, and total `maxTickets`.
+- `pricingMode: "tiered"` uses the same account and currency with an
+  ordered `tiers` array; each tier has a stable `id`, a unique `label`,
+  an `amount`, and its own `maxTickets`. One order can mix tiers.
+  A tier `amount` of `0` is free. An order whose total is 0 skips Stripe
+  (`paymentStatus: "not_required"`) and still counts toward `maxTickets`.
+  A single price can't be 0; use Free registration instead.
+
+This is not list metadata and does not contain credentials or
 attendee data. Existing `event.registrationUrl` remains an external link
 for posts without a new configuration. Changing schema labels does not
 change the event post ID or the inbox folder. The editor owns registration
 settings; generic post agent operations do not configure payments.
-Intake uses the published defining page’s `postContent` for typed entries.
-It recognizes the marked instance by `eventRegistrationForm.version: 1`
-and validates against the ordered fields recorded from its rendered form
-when the block was saved. The published block and field mapping must match
-the saved source digest; re-save and publish the block after changing its
-template or values. Other forms on the page are unchanged. Old `eventRegistration.fields` remains a
-fallback only if there is no block; invalid or duplicate blocks fail
-validation rather than silently accepting the old answers.
+Free and paid events require their own fields. No registration form can be
+published or accepted using fields from a detail block, even for an
+already-published event.
 
 The Hub validates answers against the published event before accepting a
 registration. Active scheduled events only; restricted posts must use an
-external link. Paid events use a fixed, active one-time Stripe price from
-the chosen organization connection. The backend pins the chosen connection
-and price to each pending checkout; changing an organization default cannot
-change an earlier payment. The renderer must adopt the event registration
-contract before these forms go public.
+external link. Paid events use the amount entered in the Hub, not a
+Stripe catalog item. Registration is a multi-step order kept privately in the
+Hub. Starting one copies the event's questions and prices and holds its seats
+for 15 minutes. Drafts without a Checkout Session can release seats by
+timeout. After a session is attached, neither the hold nor the order
+expires locally: Stripe must confirm payment, expiration, or failure.
+Answers are saved at
+each step. Payment uses Stripe embedded checkout, so the account needs a
+publishable key. The Hub builds Stripe's return URL under the saved,
+validated event path: `<eventPath>/registration/<orderId>/confirmation/`.
+The `startPayment` response includes that `returnUrl` only when it matches
+the Checkout Session's configured destination. Only confirmed orders reach
+the Inbox, with `tickets` (label
+and quantity) and, per attendee, `ticketLabel`. When the selected Stripe account is in sandbox
+mode, published paid events use its sandbox keys: those orders have separate
+ticket counts and `data.sandbox: true` in the Inbox. Each order stays in
+the mode it started in. Keep the pricing mode and tier IDs stable once
+sales start. Orders support 1–20 tickets. Order questions are asked once and
+attendee questions once per ticket, on separate steps. The renderer
+must adopt the event registration contract before these forms go public.
 
 ## Page-defined custom post types
+
+Publish badges compare the prepared draft to the published layout. Invalid
+drafts count as unpublished changes. Page history can show and restore an
+invalid draft, and detail previews show the normal block without binding a
+sample post if preparation fails. Publishing still reports the validation error.
 
 An ordinary site's index/detail page (`post: true`) can opt into
 `postType: { enabled: true, icon: 'BookOpen' }`. Its stable page ID identifies
@@ -260,6 +297,14 @@ Enabling a type on a legacy section scopes its published post sources to the
 new type, so migrate its entries and verify its routes before publishing the
 converted page.
 
+The Hub prepares each published post source on a post-type page. Every
+`queryItems` key is its own KV lookup and the results are unioned, so the type
+is never paired with another lookup key. A marked detail block gets
+`queryItems: { name: "{routeLastSegment}" }` with the type as a
+`query: [{ field: "type", operator: "==", value: "custom-..." }]` filter, and
+`limit: 1`. A listing with no other lookup keys uses `queryItems: { type }`;
+one with other keys (such as `tags`) keeps them and gets the type filter.
+
 Page Settings opened from either the site menu or the page preview exposes
 the Index/Detail checkbox. **Enable as a post type** is shown only while that
 page's `post` checkbox is checked, with its icon and **Post** or **Event**
@@ -268,7 +313,7 @@ Index/Detail hides the control without deleting its saved options. Post-only
 template definitions retain their existing checkbox exclusion.
 
 Each placed Detail block opts in with instance-owned `useForCustomPost: true`,
-edited through Use for custom posts in its field editor. Only marked blocks
+edited through Use for Post Editor in its field editor. Only marked blocks
 contribute editable/inferred entry fields and appear in the entry editor.
 Unmarked blocks (including header/footer) remain in the full public detail
 layout and retain their ordinary page-owned inputs. Empty entry rows are

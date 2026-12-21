@@ -40,7 +40,7 @@ With a Hub checkout (developers), use the local CMS MCP the Hub's `.mcp.json` st
 | `cms_preview_url` | A 15-minute link to the Hub's render of one draft page, with your unreleased block drafts by default |
 | `cms_compare_instances` (local) | Every placed instance of a block rendered before and after a proposed definition, with the differences; run it before each `block.draft` of a block already on pages |
 | `cms_override_component` (local) | The `emd-cms-front` component an override block renders as, with the fields it reads against the block's schema |
-| `cms_find_media`, `cms_upload_media` | Find the organization's images, and add new ones (a public URL, or a local file PUT to a one-time link) through the Hub's own upload |
+| `cms_find_media`, `cms_upload_media` | Find the organization's images and PDFs, and add new ones (a public URL, or a local file PUT to a one-time link) through the Hub's own upload; 800 new uploads per organization per day |
 | `cms_site_readiness` | What stops the site from being finished, including image links outside the Hub's media |
 
 Operations (fields from `cms_contract`, kind `operations`): `theme.create`, `theme.update` (only themes no published site uses), `theme.propose` (for a live theme), `site.create`, `site.update` (the site's SEO), `site.settings` (branding, contact, social, tracking, sitemaps), `site.menus`, `template.create`, `template.update`, `page.create`, `page.update` (SEO, and `post`/`postType` for custom post types), `page.placeBlock`, `page.setValues` (both take `useForCustomPost` for a custom type's detail blocks), `page.moveBlock`, `page.removeBlock`, `block.create`, `block.draft`, and for posts and custom post type entries (when the handoff covers them) `post.create` (`postTypeId` and `values` for an entry), `post.update`, `post.placeBlock`, `post.setValues`, `post.moveBlock`, `post.removeBlock`.
@@ -66,6 +66,7 @@ Every image a block or value shows comes from the Hub's media: never a link to t
 3. **Upload** the rest with `cms_upload_media`, up to 10 per call, `siteId` set, and `tags` from the image field's `tags` option (else one or two content tags such as the page or section). A local file comes back with a one-time `upload` link: PUT it with `upload.curl` (in a shell; a chat client without one can only send URLs, so ask the developer for hosted copies). Keep a table of source → `fileId` → `url` in the log.
 4. **Wait** for `status: "ready"` (`cms_find_media` with the `fileIds`), then set image values to `url`, or `variants[variant]` when the field sets a `variant`. Never the R2 original, never a placeholder link.
 5. A block's own image defaults follow the same rule: empty, or a Hub URL.
+6. PDFs the design links to (menus, brochures, forms) go the same way: `cms_upload_media` takes PDFs up to 25 MB (`kind: "pdf"`), and once `ready` its `url` is the Hub file URL to link to. Never link a PDF on the old site or the handoff's host.
 
 Videos are different: agents can't upload or choose them. A video field
 (edge-block-package `reference/template-v2-contract.md`, "Video inputs")

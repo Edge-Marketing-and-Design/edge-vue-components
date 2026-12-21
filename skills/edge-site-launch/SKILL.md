@@ -128,9 +128,20 @@ done; then verify what you can:
 ## 3. Post-launch (the live domain)
 
 For an event registration rollout, confirm the event has its own Inbox
-folder. Use a test Stripe connection to verify that a cancelled or unpaid
-checkout creates no submission, and that a verified payment appears once.
+folder. Turn on **Sandbox mode** for the Stripe account (Organization Settings
+→ Integrations → Payments) to verify that a cancelled or unpaid checkout
+creates no submission, and that a verified payment appears once, marked
+Sandbox. Sandbox orders don't use up live tickets. Sandbox mode applies to
+every published event on that account, so confirm it is off before launch.
+Test the configured ticket limits with a multi-ticket order and a second
+buyer. An abandoned draft releases its seats after 15 minutes; after a
+Checkout Session is attached, verify that only Stripe's final outcome
+settles the hold, even if the timer has ended. If
+the event collects attendee details, verify that the confirmed order
+shows one group of answers per ticket in the Inbox.
 The standard Contact Form test does not test payment fulfillment.
+Test one event under a folder: Stripe must return to the confirmation
+step beneath that event's own URL, not to a site-root registration page.
 
 1. **HTTPS and forwarding** (`post.https`, `post.robots-sitemap`):
    `node edge/skills/edge-site-launch/scripts/check-live.mjs --domain

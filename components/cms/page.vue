@@ -4,6 +4,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { buildPostEntryPreviewBlock } from '../../lib/cmsPostEntryPreview'
 import { preparePostTypePage } from '../../lib/cmsPostTypes'
+import { preparePostTypePageForEditor } from '../../lib/cmsPostPageEditor.mjs'
 import { draftPostPreviewContext } from '../../lib/cmsDraftPostPreview'
 import { buildCmsPublishedPageUrl, buildCmsSitePreviewUrl, findCmsPageRoute } from '../../lib/cmsPublishedSitePreview'
 import { reviewUuid } from '../../lib/cmsSiteReviewFrame'
@@ -842,7 +843,9 @@ const customTypeDetailPreview = (doc, blockId) => {
     .map(([, post]) => post)
   const selected = previewRouteLastSegment.value ? entries.find(post => post.name === previewRouteLastSegment.value) : entries[0]
   const previewPage = { ...doc, postContent: (doc.postContent || []).map(block => block.id === blockId ? { ...block, useForCustomPost: true } : block) }
-  return buildPostEntryPreviewBlock(preparePostTypePage(previewPage, props.page), blockId, selected || {})
+  const { draft, invalid } = preparePostTypePageForEditor(previewPage, props.page)
+  // An invalid layout cannot bind a sample post safely; keep the normal block preview.
+  return invalid ? null : buildPostEntryPreviewBlock(draft, blockId, selected || {})
 }
 
 const openRouteLastSegmentDialog = () => {
@@ -1711,7 +1714,11 @@ watch(headObject, (newHeadElements) => {
 
 const isPublishedPageDiff = (pageId) => {
   const publishedPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/published`]?.[pageId]
-  const draftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
+  // Publishing stores the prepared post-type page; compare the draft in the same form.
+  const rawDraftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
+  const { draft: draftPage, invalid } = preparePostTypePageForEditor(rawDraftPage, pageId)
+  if (invalid)
+    return true
   if (!publishedPage && draftPage) {
     return true
   }
@@ -1954,7 +1961,6 @@ function resolveSyncedPageBlock(block) {
     blockId,
     synced: resolvedBlock.synced ?? currentBlockDoc.synced ?? false,
     useForCustomPost: resolvedBlock.useForCustomPost === true,
-    ...(resolvedBlock.eventRegistrationForm ? { eventRegistrationForm: edgeGlobal.dupObject(resolvedBlock.eventRegistrationForm) } : {}),
     values: edgeGlobal.dupObject(resolvedBlock.values || {}),
     meta: mergeSyncedBlockMeta(currentBlockDoc.meta, resolvedBlock.meta),
     ...(instanceProtection ? { protection: instanceProtection } : {}),
@@ -1980,7 +1986,7 @@ function resolveSyncedPageDoc(doc) {
     ...(Array.isArray(nextDoc.postContent) ? nextDoc.postContent.map(block => block?.blockId).filter(Boolean) : []),
   ]
   nextDoc.blockIds = [...new Set(blockIds)]
-  return preparePostTypePage(nextDoc, props.page)
+  return preparePostTypePageForEditor(nextDoc, props.page).draft
 }
 
 function buildComparablePageBlock(block) {
@@ -2000,7 +2006,6 @@ function buildComparablePageBlock(block) {
       blockId,
       synced: block.synced ?? currentBlockDoc.synced ?? false,
       useForCustomPost: block.useForCustomPost === true,
-      ...(block.eventRegistrationForm ? { eventRegistrationForm: block.eventRegistrationForm } : {}),
       values: edgeGlobal.dupObject(block.values || {}),
       meta: comparableMeta,
       protection: isObjectRecord(block.protection) ? edgeGlobal.dupObject(block.protection) : {},
@@ -4567,7 +4572,6 @@ const hasUnsavedChanges = (changes) => {
                                         v-model="slotProps.workingDoc.postContent[blockIndex(slotProps.workingDoc, blockId, true)]"
                                         :preview-block="customTypeDetailPreview(slotProps.workingDoc, blockId)"
                                         :custom-post-type-detail="slotProps.workingDoc.post === true && slotProps.workingDoc.postType?.enabled === true"
-                                        :event-registration-detail="slotProps.workingDoc.postType?.enabled === true && slotProps.workingDoc.postType?.event === true"
                                         :render-context="pagePreviewRenderContext"
                                         :edit-mode="state.editMode"
                                         :override-clicks-in-edit-mode="state.editMode"

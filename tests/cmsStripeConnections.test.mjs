@@ -4,14 +4,14 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import vm from 'node:vm'
-import { eventFormSource } from '../lib/cmsEventRegistration.mjs'
 
 const source = readFileSync(new URL('../functions/cms.js', import.meta.url), 'utf8')
 const slice = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
 const requireFunction = createRequire(new URL('../../functions/package.json', import.meta.url))
 const stripeSdk = requireFunction('stripe')('sk_test_no_network')
-const acctA = { key: 'sk_test_first', secret: 'whsec_first', id: 'one' }
-const acctB = { key: 'sk_live_second', secret: 'whsec_second', id: 'two' }
+const acctA = { key: 'sk_test_first', secret: 'whsec_first', id: 'one', mode: 'test', publishable: 'pk_test_first' }
+const acctB = { key: 'sk_live_second', secret: 'whsec_second', id: 'two', mode: 'live', publishable: 'pk_live_second' }
+const liveA = { publishableKey: 'pk_live_first', secretKey: 'sk_live_first', webhookSecret: 'whsec_firstlive' }
 const eventFields = [
   { id: 'name', label: 'Name', type: 'text', required: true },
   { id: 'email', label: 'Email', type: 'email', required: true },
@@ -20,7 +20,7 @@ const eventPost = mode => ({
   title: 'Community event',
   type: 'event',
   event: { status: 'scheduled', endAtUtc: '2099-12-31T23:00:00Z' },
-  eventRegistration: { mode, fields: eventFields, connectionId: 'one', priceId: 'price_ticket' },
+  eventRegistration: { mode, fields: eventFields, connectionId: 'one', currency: 'usd', amount: '25.00', maxTickets: 100 },
 })
 
 const fixture = () => {
@@ -53,7 +53,7 @@ const fixture = () => {
     doc: id => ref(`${path}/${id}`),
     orderBy: () => collection(path, filter, limit),
     where: (field, op, match) => collection(path, (value) => {
-      const current = value[field]
+      const current = field.split('.').reduce((row, key) => row?.[key], value)
       if (op === '==')
         return current === match
       if (op === '>')
@@ -70,23 +70,39 @@ const fixture = () => {
       return { docs: matches, empty: !matches.length }
     },
   })
+  let transactionQueue = Promise.resolve()
   const db = {
     collection,
-    runTransaction: async (callback) => {
-      const pending = []
-      const result = await callback({ get: target => target.get(), set: (...args) => pending.push(args) })
-      await Promise.all(pending.map(([target, ...args]) => target.set(...args)))
+    runTransaction(callback) {
+      const result = transactionQueue.then(async () => {
+        const pending = []
+        const value = await callback({ get: target => target.get(), set: (...args) => pending.push(args) })
+        await Promise.all(pending.map(([target, ...args]) => target.set(...args)))
+        return value
+      })
+      transactionQueue = result.catch(() => {})
       return result
     },
+  }
+  const clock = { offset: 0 }
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [Date.now() + clock.offset]))
+    }
+
+    static now() {
+      return Date.now() + clock.offset
+    }
   }
   const effects = []
   const eventMail = []
   const checkout = []
-  const price = { id: 'price_ticket', active: true, type: 'one_time', unit_amount: 2500, currency: 'usd' }
+  const sessions = new Map()
   const context = {
     ...crypto,
     Buffer,
-    process: { env: { CMS_PAYMENT_INTEGRATIONS_KEY: 'a'.repeat(64) } },
+    process: { env: { CMS_PAYMENT_INTEGRATIONS_KEY: 'a'.repeat(64), CMS_EVENT_REGISTRATION_INTAKE_KEY: 'b'.repeat(64) } },
+    Date: FakeDate,
     db,
     URL,
     Firestore: { FieldValue: { serverTimestamp: () => new Date().toISOString() } },
@@ -99,19 +115,23 @@ const fixture = () => {
     },
     Stripe: class {
       constructor(key) {
-        this.accounts = { retrieve: async () => ({ id: key === acctB.key ? 'acct_second' : 'acct_first' }) }
+        this.accounts = { retrieve: async () => ({ id: ({ [acctB.key]: 'acct_second', [liveA.secretKey]: 'acct_firstlive', sk_test_other: 'acct_other' })[key] || 'acct_first' }) }
         this.webhooks = stripeSdk.webhooks
-        this.prices = {
-          retrieve: async id => id === price.id ? price : null,
-          list: () => ({ autoPagingToArray: async () => [price] }),
-        }
         this.checkout = {
           sessions: {
-            create: async (payload, options) => {
-              checkout.push({ payload, options })
-              return { id: 'cs_paid', status: 'open', url: 'https://checkout.stripe.com/test' }
+            create: async (payload) => {
+              const id = `cs_event_${checkout.length + 1}`
+              checkout.push({ id, payload })
+              const session = { id, key, status: 'open', payment_status: 'unpaid', client_secret: `${id}_secret`, return_url: payload.return_url, amount_total: payload.line_items.reduce((sum, item) => sum + item.price_data.unit_amount * item.quantity, 0), currency: payload.line_items[0].price_data.currency }
+              sessions.set(id, session)
+              return session
             },
-            retrieve: async () => ({ id: 'cs_paid', status: 'open', url: 'https://checkout.stripe.com/test' }),
+            retrieve: async id => ({ ...sessions.get(id) }),
+            expire: async (id) => {
+              if (sessions.get(id).status !== 'open')
+                throw new Error('Session is not open')
+              sessions.get(id).status = 'expired'
+            },
           },
         }
       }
@@ -131,14 +151,14 @@ const fixture = () => {
     slice('const validStripeSettingId =', 'const deriveFileNameFromUrl ='),
     slice('const getStripeMetadata =', 'const resolveRuleStripeImage ='),
     slice('exports.restrictedContentStripeWebhook =', 'exports.updateSeoFromAi ='),
-    'exports.resolve = getStripeConfigForSite; exports.lock = lockRestrictedStripeConnection; exports.beginEvent = beginEventRegistration',
+    'exports.resolve = getStripeConfigForSite; exports.lock = lockRestrictedStripeConnection; exports.order = handleEventOrderRequest',
   ].join('\n'), context)
   const call = (name, data, uid = 'admin') => context.exports[name]({ auth: { uid }, data: { orgId: 'org', uid, ...data } })
   const add = (account, extras = {}) => call('saveOrgStripeConnection', {
     label: account.id,
     newConnectionId: account.id,
-    secretKey: account.key,
-    webhookSecret: account.secret,
+    sandbox: account.mode === 'test',
+    [account.mode]: { publishableKey: account.publishable, secretKey: account.key, webhookSecret: account.secret },
     ...extras,
   })
   const hook = async ({ query, metadata, secret, livemode = false, type = 'checkout.session.completed', paymentStatus = 'paid', session = {} }) => {
@@ -167,7 +187,22 @@ const fixture = () => {
     }, response)
     return { status, body }
   }
-  return { docs, context, effects, call, add, hook, eventMail, checkout }
+  const order = (operation, data) => context.exports.order('org', { operation, siteId: 'site', ...data })
+  const start = (postId, tickets, suffix = '000000000001') => order('create', {
+    postId, tickets, requestId: `d5d96bcb-47cd-43c3-86e1-${suffix}`, eventUrl: 'https://registration.example.com/events/community?redirect=https://evil.example',
+  })
+  // Sends the signed webhook for a session, as Stripe would.
+  const stripeEvent = (index, { secret = acctA.secret, livemode = false, type, ...session } = {}) => {
+    const { id, payload } = checkout[index]
+    Object.assign(sessions.get(id), session)
+    return hook({
+      query: { orgId: 'org', connectionId: 'one' }, secret, livemode, type, metadata: payload.metadata, paymentStatus: session.payment_status,
+      session: { id, mode: 'payment', client_reference_id: payload.client_reference_id, ...sessions.get(id) },
+    })
+  }
+  const inbox = id => docs.get(`organizations/org/sites/site/lead-actions/event-registration-${id}`)?.data
+  const stored = path => docs.get(`cms-private-event-registration/org/sites/site/${path}`)
+  return { docs, context, effects, call, add, hook, eventMail, checkout, sessions, clock, order, start, stripeEvent, inbox, stored }
 }
 
 test('org admins can name multiple accounts; settings and defaults never expose credentials or auto-switch a site', async () => {
@@ -185,7 +220,7 @@ test('org admins can name multiple accounts; settings and defaults never expose 
   await assert.rejects(call('listOrgStripeConnections', { orgId: 'other' }), { code: 'permission-denied' })
   await assert.rejects(call('listOrgStripeConnections', { uid: 'root' }), { code: 'permission-denied' })
   await assert.rejects(call('saveOrgStripeConnection', {
-    connectionId: 'one', label: 'Replacement', secretKey: acctB.key,
+    connectionId: 'two', label: 'Replacement', live: liveA,
   }), { code: 'failed-precondition' })
 })
 
@@ -196,8 +231,8 @@ test('a site selects one org account; a checkout reservation or legacy payment h
   await call('setRestrictedStripeConnection', { siteId: 'site', connectionId: 'one' }, 'siteadmin')
   assert.equal((await context.exports.resolve('org', 'site')).secretKey, acctA.key)
   await call('setRestrictedStripeConnection', { siteId: 'site', connectionId: 'two' })
-  await assert.rejects(context.exports.lock('org', 'site', 'one'), { code: 'failed-precondition' })
-  await context.exports.lock('org', 'site', 'two')
+  await assert.rejects(context.exports.lock('org', 'site', { connectionId: 'one', mode: 'test' }), { code: 'failed-precondition' })
+  await context.exports.lock('org', 'site', { connectionId: 'two', mode: 'live' })
   await assert.rejects(call('setRestrictedStripeConnection', { siteId: 'site', connectionId: 'one' }), { code: 'failed-precondition' })
   assert.equal((await call('getRestrictedStripeConnection', { siteId: 'site' })).locked, true)
   const legacy = await call('getRestrictedStripeConnection', { siteId: 'legacy' })
@@ -237,101 +272,293 @@ test('legacy webhooks still work; org webhooks require the matching signature, a
   assert.equal(effects.at(-1).grantPaidAccess, true)
 })
 
-const registration = (postId, suffix = '000000000001') => ({
-  siteId: 'site',
-  postId,
-  requestId: `d5d96bcb-47cd-43c3-86e1-${suffix}`,
-  returnUrl: 'https://registration.example.com/events/community?redirect=https://evil.example',
-  answers: { name: 'Demo Attendee', email: 'attendee@example.com', recipientUserId: 'injected' },
-})
-
-test('free registration validates published fields, writes one event inbox entry and uses the site recipient', async () => {
-  const { context, docs, eventMail } = fixture()
-  await assert.rejects(context.exports.beginEvent('org', { ...registration('free'), answers: { name: 'No email' } }), { code: 'invalid-argument' })
-  await assert.rejects(context.exports.beginEvent('org', registration('draft')), { code: 'not-found' })
-  const first = await context.exports.beginEvent('org', registration('free'))
-  const replay = await context.exports.beginEvent('org', registration('free'))
-  assert.equal(first.status, 'confirmed')
-  assert.equal(first.registrationId, replay.registrationId)
-  const inbox = docs.get(`organizations/org/sites/site/lead-actions/event-registration-${first.registrationId}`)
-  assert.equal(inbox.action, 'Event Registration')
-  assert.equal(inbox.data.eventPostId, 'free')
-  assert.equal(inbox.data.fields.length, 2)
-  assert.equal(eventMail.length, 1)
-  assert.equal(eventMail[0].to[0], 'team@example.com')
-})
-
-test('intake reads the published detail layout of the canonical event, not the draft or client fields', async () => {
-  const { context, docs } = fixture()
-  const site = 'organizations/org/sites/site'
-  const form = {
-    template: '<form><input name="attendee" required></form>',
-  }
-  form.eventRegistrationForm = { version: 1, source: eventFormSource(form), fields: [{ id: 'attendee', name: 'attendee', label: 'Attendee', type: 'text', required: true }] }
-  const definition = { post: true, postType: { enabled: true, event: true }, postContent: [form] }
-  docs.set(`${site}/published_posts/typed`, { ...eventPost('free'), type: 'custom-community', postTypeId: 'community' })
-  docs.set(`${site}/pages/community`, definition)
-  await assert.rejects(context.exports.beginEvent('org', registration('typed')), { code: 'failed-precondition' })
-  docs.set(`${site}/published/community`, definition)
-  await assert.rejects(context.exports.beginEvent('org', registration('typed')), { code: 'invalid-argument', message: 'Please complete Attendee.' })
-  const request = { ...registration('typed'), answers: { attendee: 'Demo attendee', old: 'Ignore' } }
-  const { registrationId } = await context.exports.beginEvent('org', request)
-  const saved = docs.get(`${site}/lead-actions/event-registration-${registrationId}`)
-  assert.deepEqual(Array.from(saved.data.fields, field => field.id), ['attendee'])
-  docs.set(`${site}/published/community`, { ...definition, postContent: [form, form] })
-  await assert.rejects(context.exports.beginEvent('org', request), { code: 'failed-precondition' })
-})
-
-test('paid registration stays private until a matching paid webhook and is fulfilled only once', async () => {
-  const { context, docs, eventMail, checkout, add, hook, call, effects } = fixture()
+test('each connection stores live and sandbox keys; the switch needs keys for the mode it turns on', async () => {
+  const { docs, context, call, add } = fixture()
+  await assert.rejects(call('saveOrgStripeConnection', { label: 'Empty', newConnectionId: 'none' }), { code: 'failed-precondition' })
+  await assert.rejects(call('saveOrgStripeConnection', { label: 'Wrong slot', newConnectionId: 'none', live: { publishableKey: 'pk_live_first', secretKey: acctA.key, webhookSecret: acctA.secret } }), { code: 'invalid-argument' })
+  await assert.rejects(call('saveOrgStripeConnection', { label: 'No secret', newConnectionId: 'none', sandbox: true, test: { secretKey: acctA.key } }), { code: 'invalid-argument' })
+  assert.equal(docs.has('cms-private-stripe/org/connections/none'), false)
   await add(acctA)
-  const { prices } = await call('getEventRegistrationStripeOptions', { siteId: 'site', connectionId: 'one' })
-  assert.equal(prices[0].id, 'price_ticket')
-  await assert.rejects(context.exports.beginEvent('org', { ...registration('paid'), returnUrl: 'https://evil.example/events' }), { code: 'invalid-argument' })
-  const result = await context.exports.beginEvent('org', registration('paid'))
-  const path = `organizations/org/sites/site/lead-actions/event-registration-${result.registrationId}`
-  const privatePath = `cms-private-event-registration/org/sites/site/attempts/${result.registrationId}`
-  assert.equal(result.status, 'checkout')
-  assert.equal(docs.has(path), false)
-  assert.equal(docs.get(privatePath).fields.length, 2)
-  assert.equal(eventMail.length, 0)
-  const sessionInfo = checkout[0].payload
-  assert.doesNotMatch(JSON.stringify(sessionInfo.metadata), /Attendee|attendee@example.com/)
-  assert.doesNotMatch(sessionInfo.success_url, /evil/)
-  assert.equal(checkout[0].options.idempotencyKey, `cms-event-${result.registrationId}`)
-  await context.exports.beginEvent('org', registration('paid'))
-  assert.equal(checkout.length, 1)
+  await assert.rejects(call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: false }), { code: 'failed-precondition' })
+  await call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: false, live: liveA })
+  const [row] = (await call('listOrgStripeConnections', {})).connections
+  assert.equal(row.mode, 'live')
+  assert.equal(row.liveAccountId, 'acct_firstlive')
+  assert.equal(row.sandboxAccountId, 'acct_first')
+  await call('setRestrictedStripeConnection', { siteId: 'site', connectionId: 'one' })
+  assert.equal((await context.exports.resolve('org', 'site')).secretKey, liveA.secretKey)
+  await call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: true })
+  assert.equal((await context.exports.resolve('org', 'site')).secretKey, acctA.key)
+  await assert.rejects(call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: true, test: { secretKey: 'sk_test_other' } }), { code: 'invalid-argument' })
+  await call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: true, test: { publishableKey: 'pk_test_other', secretKey: 'sk_test_other', webhookSecret: 'whsec_other' } })
+  assert.equal((await context.exports.resolve('org', 'site')).webhookSecret, 'whsec_other')
+})
+
+test('a site with started memberships keeps its mode when the account switches', async () => {
+  const { context, call, add, hook, effects } = fixture()
+  await add(acctA, { live: liveA, sandbox: false })
+  await call('setRestrictedStripeConnection', { siteId: 'site', connectionId: 'one' })
+  await context.exports.lock('org', 'site', { connectionId: 'one', mode: 'live' })
+  await call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: true })
+  assert.equal((await context.exports.resolve('org', 'site')).secretKey, liveA.secretKey)
+  assert.equal((await call('getRestrictedStripeConnection', { siteId: 'site' })).lockedMode, 'live')
   const args = {
     query: { orgId: 'org', connectionId: 'one' },
-    metadata: sessionInfo.metadata,
-    session: { id: 'cs_paid', client_reference_id: result.registrationId, mode: 'payment', amount_total: 2500, currency: 'usd' },
-    secret: acctA.secret,
+    metadata: { orgId: 'org', siteId: 'site', audienceUserId: 'free', ruleId: 'plan', paymentConnectionId: 'one' },
   }
-  await hook({ ...args, paymentStatus: 'unpaid' })
-  await hook({ ...args, session: { ...args.session, amount_total: 10 } })
-  assert.equal(docs.has(path), false)
-  await hook({ ...args, type: 'checkout.session.async_payment_succeeded' })
-  await hook(args)
-  assert.equal(docs.get(path).data.paymentStatus, 'paid')
-  assert.equal(docs.get(path).data.fields.length, 2)
-  assert.equal(docs.get(privatePath).fields.length, 0)
-  assert.equal(eventMail.length, 1)
-  assert.equal(effects.length, 0, 'never grants site membership')
+  assert.equal((await hook({ ...args, secret: acctA.secret })).body.ignored, true)
+  assert.equal(effects.length, 0)
+  await hook({ ...args, secret: liveA.webhookSecret, livemode: true })
+  assert.equal(effects.length, 1)
 })
 
-test('expired checkout removes pending answers without creating an inbox submission', async () => {
-  const { context, docs, add, hook, checkout } = fixture()
+const paidComplete = { status: 'complete', payment_status: 'paid' }
+const buyer = { name: 'Demo Buyer', email: 'buyer@example.com' }
+const attendeeFields = [
+  ...eventFields.map(field => ({ ...field, scope: 'order' })),
+  { id: 'badge', label: 'Badge name', type: 'text', scope: 'attendee', required: true },
+]
+const tiers = [
+  { id: 'basic', label: 'Basic', amount: '0', maxTickets: 5 },
+  { id: 'general', label: 'General', amount: '25.00', maxTickets: 2 },
+  { id: 'vip', label: 'VIP', amount: '40.19', maxTickets: 2 },
+]
+const setEvent = (docs, patch) => docs.set('organizations/org/sites/site/published_posts/paid', {
+  ...eventPost('paid'), eventRegistration: { ...eventPost('paid').eventRegistration, ...patch },
+})
+
+test('free registration saves the contact step, confirms once, and needs the order secret', async () => {
+  const { docs, order, start, inbox, eventMail } = fixture()
+  const draft = await start('free', [{ quantity: 1 }])
+  assert.deepEqual([...draft.steps], ['contact', 'confirmation'])
+  assert.equal(draft.holdExpiresAt, null)
+  assert.equal(draft.eventUrl, 'https://registration.example.com/events/community')
+  const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+  await assert.rejects(order('read', { orderId: draft.orderId }), { code: 'not-found' })
+  await assert.rejects(order('read', { ...key, orderSecret: 'f'.repeat(64) }), { code: 'not-found' })
+  await assert.rejects(order('complete', key), { code: 'failed-precondition' })
+  await assert.rejects(order('saveContact', { ...key, answers: { name: 'No email' } }), { code: 'invalid-argument', message: 'Please complete Email.' })
+  await order('saveContact', { ...key, answers: { ...buyer, recipientUserId: 'injected' } })
+  const resumed = await order('read', key)
+  assert.equal(resumed.answers.email, buyer.email)
+  assert.equal(resumed.answers.recipientUserId, undefined)
+  assert.equal(resumed.orderSecret, undefined)
+  assert.equal((await order('complete', key)).status, 'confirmed')
+  assert.equal((await order('complete', key)).status, 'confirmed')
+  assert.equal(inbox(draft.orderId).fields.length, 2)
+  assert.equal(inbox(draft.orderId).paymentStatus, 'not_required')
+  assert.equal(eventMail.length, 1)
+  assert.equal(eventMail[0].to[0], 'team@example.com')
+  assert.equal((await order('read', key)).answers, null, 'answers leave the private order')
+  await assert.rejects(order('create', { postId: 'draft', tickets: [{ quantity: 1 }], requestId: '00000000-0000-0000-0000-000000000001' }), { code: 'not-found' })
+  docs.get('organizations/org/sites/site/published_posts/free').event.endAtUtc = '2001-01-01T00:00:00Z'
+  await assert.rejects(start('free', [{ quantity: 1 }], '000000000002'), { code: 'failed-precondition' })
+})
+
+test('registration never reads fields from a block and only starts on a published domain', async () => {
+  const { docs, add, order, start } = fixture()
   await add(acctA)
-  const result = await context.exports.beginEvent('org', registration('paid', '000000000009'))
-  await hook({
-    query: { orgId: 'org', connectionId: 'one' },
-    type: 'checkout.session.expired',
-    metadata: checkout[0].payload.metadata,
-    session: { id: 'cs_paid', client_reference_id: result.registrationId, mode: 'payment' },
-    secret: acctA.secret,
+  const site = 'organizations/org/sites/site'
+  const form = { eventRegistrationForm: { version: 1, fields: [{ id: 'attendee', label: 'Attendee', type: 'text', required: true }] } }
+  docs.set(`${site}/published/community`, { post: true, postType: { enabled: true, event: true }, postContent: [form] })
+  for (const mode of ['free', 'paid']) {
+    const post = { ...eventPost(mode), type: 'custom-community', postTypeId: 'community' }
+    docs.set(`${site}/published_posts/typed`, { ...post, eventRegistration: { ...post.eventRegistration, fields: [] } })
+    await assert.rejects(start('typed', [{ quantity: 1 }]), { code: 'failed-precondition', message: 'Registration needs 1–20 configured fields.' })
+  }
+  await assert.rejects(order('create', { postId: 'paid', tickets: [{ quantity: 1 }], requestId: '00000000-0000-0000-0000-000000000001', eventUrl: 'https://evil.example/events' }), { code: 'invalid-argument' })
+  await assert.rejects(order('create', { postId: 'paid', tickets: [{ quantity: 1 }], requestId: '00000000-0000-0000-0000-000000000001', eventUrl: 'http://localhost:3000/events' }), { code: 'invalid-argument' })
+  await assert.rejects(order('constructor', {}), { code: 'invalid-argument' })
+})
+
+test('a mixed order walks each step, charges Hub prices, and reaches the Inbox only after payment', async () => {
+  const { docs, add, order, start, stripeEvent, checkout, inbox, stored, eventMail, effects } = fixture()
+  await add(acctA, { live: liveA, sandbox: false })
+  setEvent(docs, { pricingMode: 'tiered', fields: attendeeFields, tiers })
+  for (const tickets of [[], [{ quantity: 1 }], [{ tierId: 'made-up', quantity: 1 }], [{ tierId: 'vip', quantity: 1 }, { tierId: 'vip', quantity: 1 }], [{ tierId: 'basic', quantity: 21 }], [{ tierId: 'vip', quantity: 1.5 }]])
+    await assert.rejects(start('paid', tickets), { code: 'invalid-argument' })
+  const draft = await start('paid', [{ tierId: 'vip', quantity: 1, amount: 1 }, { tierId: 'general', quantity: 2 }, { tierId: 'basic', quantity: 0 }])
+  assert.deepEqual([...draft.steps], ['attendees', 'payment', 'confirmation'])
+  assert.deepEqual(Array.from(draft.tickets, ticket => [ticket.tierId, ticket.quantity]), [['general', 2], ['vip', 1]])
+  assert.equal(draft.amount, 9019)
+  const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+  await assert.rejects(order('startPayment', key), { code: 'failed-precondition' })
+  await assert.rejects(order('saveAttendees', { ...key, attendees: [{ badge: 'One' }] }), { code: 'invalid-argument' })
+  await assert.rejects(order('saveAttendees', { ...key, attendees: [{ badge: 'One' }, {}, { badge: 'Three' }] }), { message: 'Attendee 2: Please complete Badge name.' })
+  assert.equal((await order('saveAttendees', { ...key, attendees: [{ badge: 'One' }, { badge: 'Two' }, { badge: 'Three' }] })).nextStep, 'payment')
+  await order('saveContact', { ...key, answers: buyer })
+  await assert.rejects(order('complete', key), { code: 'failed-precondition' })
+  const payment = await order('startPayment', key)
+  assert.equal(payment.clientSecret, 'cs_event_1_secret')
+  assert.equal(payment.publishableKey, 'pk_live_first')
+  assert.ok(payment.holdExpiresAt - Date.now() > 30 * 60 * 1000)
+  const { payload } = checkout[0]
+  assert.equal(payload.ui_mode, 'embedded')
+  assert.deepEqual(payload.line_items.map(item => [item.price_data.unit_amount, item.quantity]), [[2500, 2], [4019, 1]])
+  assert.equal(payload.return_url, `https://registration.example.com/events/community/registration/${draft.orderId}/confirmation/`)
+  assert.equal(payment.returnUrl, payload.return_url)
+  assert.equal(payload.customer_email, buyer.email)
+  assert.ok(payload.expires_at * 1000 - Date.now() > 30 * 60 * 1000)
+  assert.doesNotMatch(JSON.stringify(payload.metadata), /buyer@|Demo Buyer/)
+  const resumed = await order('startPayment', key)
+  assert.equal(resumed.clientSecret, 'cs_event_1_secret', 'a refresh reuses the checkout')
+  assert.equal(resumed.returnUrl, payload.return_url)
+  assert.equal(checkout.length, 1)
+  const live = { secret: liveA.webhookSecret, livemode: true }
+  await stripeEvent(0, { ...live, ...paidComplete, amount_total: 10 })
+  assert.equal(inbox(draft.orderId), undefined)
+  await stripeEvent(0, { ...live, ...paidComplete, amount_total: 9019 })
+  await stripeEvent(0, { ...live, ...paidComplete })
+  const saved = inbox(draft.orderId)
+  assert.equal(saved.paymentStatus, 'paid')
+  assert.equal(saved.sandbox, undefined)
+  assert.deepEqual(Array.from(saved.tickets, ticket => [ticket.label, ticket.quantity]), [['General', 2], ['VIP', 1]])
+  assert.deepEqual(Array.from(saved.attendees, attendee => [attendee.ticketLabel, attendee.fields[0].value]), [['General', 'One'], ['General', 'Two'], ['VIP', 'Three']])
+  assert.equal(stored('inventory/paid').counts.general, 2)
+  assert.equal(Object.keys(stored('inventory/paid').holds).length, 0)
+  assert.equal(stored(`event-orders/${draft.orderId}`).attendees.length, 0)
+  assert.equal(eventMail.length, 1)
+  assert.equal(effects.length, 0, 'never grants site membership')
+  await assert.rejects(start('paid', [{ tierId: 'general', quantity: 1 }], '000000000002'), { code: 'resource-exhausted', message: 'General is sold out.' })
+})
+
+test('checkout preserves a folder-nested event path and refuses a stale top-level return address', async () => {
+  const { add, order, sessions, checkout } = fixture()
+  await add(acctA)
+  const draft = await order('create', {
+    postId: 'paid', tickets: [{ quantity: 1 }], requestId: '00000000-0000-0000-0000-000000000001',
+    eventUrl: 'https://registration.example.com/conference/events/community/?campaign=example#tickets',
   })
-  const attempt = docs.get(`cms-private-event-registration/org/sites/site/attempts/${result.registrationId}`)
-  assert.equal(attempt.status, 'expired')
-  assert.equal(attempt.fields.length, 0)
-  assert.equal(docs.has(`organizations/org/sites/site/lead-actions/event-registration-${result.registrationId}`), false)
+  const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  const payment = await order('startPayment', key)
+  const expected = `https://registration.example.com/conference/events/community/registration/${draft.orderId}/confirmation/`
+  assert.equal(payment.returnUrl, expected)
+  assert.equal(checkout[0].payload.return_url, expected)
+  sessions.get(checkout[0].id).return_url = `https://registration.example.com/register/${draft.orderId}/confirmation/`
+  await assert.rejects(order('startPayment', key), { code: 'failed-precondition', message: /outdated return address/ })
+})
+
+test('seats are held for 15 minutes, then go back on sale without any cleanup job', async () => {
+  const { docs, add, order, start, clock, stored } = fixture()
+  await add(acctA)
+  setEvent(docs, { maxTickets: 2 })
+  const outcomes = await Promise.allSettled([start('paid', [{ quantity: 2 }]), start('paid', [{ quantity: 2 }], '000000000002')])
+  const { value: first } = outcomes.find(result => result.status === 'fulfilled')
+  assert.equal(outcomes.find(result => result.status === 'rejected').reason.code, 'resource-exhausted')
+  const key = { orderId: first.orderId, orderSecret: first.orderSecret }
+  clock.offset = 14 * 60 * 1000
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000003'), { code: 'resource-exhausted' })
+  clock.offset = 16 * 60 * 1000
+  assert.equal((await order('read', key)).status, 'expired')
+  await assert.rejects(order('saveContact', { ...key, answers: buyer }), { code: 'failed-precondition' })
+  const next = await start('paid', [{ quantity: 2 }], '000000000004')
+  assert.equal(Object.keys(stored('sandbox-inventory/paid').holds).length, 1)
+  assert.equal((await order('cancel', { orderId: next.orderId, orderSecret: next.orderSecret })).status, 'expired')
+  assert.equal((await start('paid', [{ quantity: 2 }], '000000000005')).status, 'draft')
+})
+
+test('the hold extends once for checkout; expiry frees seats and bank payments keep them', async () => {
+  const { docs, add, order, start, stripeEvent, clock, stored, inbox } = fixture()
+  await add(acctA)
+  setEvent(docs, { maxTickets: 1 })
+  const begin = async (suffix) => {
+    const draft = await start('paid', [{ quantity: 1 }], suffix)
+    const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+    await order('saveContact', { ...key, answers: buyer })
+    await order('startPayment', key)
+    return key
+  }
+  const first = await begin('000000000001')
+  clock.offset = 45 * 60 * 1000
+  assert.equal((await order('read', first)).status, 'draft')
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000002'), { code: 'resource-exhausted' })
+  await stripeEvent(0, { type: 'checkout.session.expired', status: 'expired', payment_status: 'unpaid' })
+  assert.equal((await order('read', first)).status, 'expired')
+  assert.equal(stored(`event-orders/${first.orderId}`).answers, null)
+  const second = await begin('000000000003')
+  await stripeEvent(1, { status: 'complete', payment_status: 'unpaid' })
+  clock.offset = 5 * 24 * 60 * 60 * 1000
+  assert.equal((await order('read', second)).status, 'processing')
+  assert.equal(inbox(second.orderId), undefined)
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000004'), { code: 'resource-exhausted' })
+  await stripeEvent(1, { type: 'checkout.session.async_payment_failed', status: 'complete', payment_status: 'unpaid' })
+  assert.equal((await order('read', second)).status, 'expired')
+  assert.equal((await start('paid', [{ quantity: 1 }], '000000000005')).status, 'draft')
+})
+
+test('a late paid webhook cannot sell the same seat twice', async () => {
+  const { docs, add, order, start, stripeEvent, clock, stored, inbox } = fixture()
+  await add(acctA)
+  setEvent(docs, { maxTickets: 1 })
+  const first = await start('paid', [{ quantity: 1 }])
+  const key = { orderId: first.orderId, orderSecret: first.orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  await order('startPayment', key)
+  assert.equal(stored(`event-orders/${first.orderId}`).expiresAt, null)
+  clock.offset = 2 * 60 * 60 * 1000
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000002'), { code: 'resource-exhausted' })
+  await stripeEvent(0, paidComplete)
+  assert.equal(inbox(first.orderId).paymentStatus, 'paid')
+  assert.equal(stored('sandbox-inventory/paid').counts.single, 1)
+  assert.equal(Object.keys(stored('sandbox-inventory/paid').holds).length, 0)
+  assert.ok(stored(`event-orders/${first.orderId}`).expiresAt > 0)
+  await assert.rejects(start('paid', [{ quantity: 1 }], '000000000003'), { code: 'resource-exhausted' })
+})
+
+test('the confirmation page can confirm directly with Stripe, and a paid order cannot be cancelled', async () => {
+  const { add, order, start, sessions, inbox, eventMail, stripeEvent } = fixture()
+  await add(acctA)
+  const draft = await start('paid', [{ quantity: 1 }])
+  const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  await order('startPayment', key)
+  Object.assign(sessions.get('cs_event_1'), paidComplete)
+  assert.equal((await order('cancel', key)).status, 'confirmed')
+  assert.equal((await order('read', key)).status, 'confirmed')
+  await stripeEvent(0, paidComplete)
+  assert.equal(inbox(draft.orderId).paymentStatus, 'paid')
+  assert.equal(eventMail.length, 1)
+})
+
+test('sandbox orders are marked, use separate ticket counts, and keep their mode', async () => {
+  const { docs, call, add, order, start, stripeEvent, checkout, inbox, stored, eventMail } = fixture()
+  await add(acctA, { live: liveA })
+  setEvent(docs, { pricingMode: 'tiered', tiers })
+  const pay = async (suffix) => {
+    const draft = await start('paid', [{ tierId: 'basic', quantity: 1 }, { tierId: 'vip', quantity: 1 }], suffix)
+    const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+    await order('saveContact', { ...key, answers: buyer })
+    return { ...key, payment: await order('startPayment', key) }
+  }
+  const sandbox = await pay('000000000001')
+  await call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: false })
+  const live = await pay('000000000002')
+  assert.equal(sandbox.payment.publishableKey, 'pk_test_first')
+  assert.equal(live.payment.publishableKey, 'pk_live_first')
+  assert.equal(checkout[0].payload.line_items.length, 1, 'free tickets are not sent to Stripe')
+  await stripeEvent(1, { ...paidComplete, secret: acctA.secret })
+  assert.equal(inbox(live.orderId), undefined, 'a sandbox payment cannot confirm a live order')
+  await stripeEvent(1, { ...paidComplete, secret: liveA.webhookSecret, livemode: true })
+  await stripeEvent(0, paidComplete)
+  assert.equal(inbox(live.orderId).sandbox, undefined)
+  assert.equal(inbox(sandbox.orderId).sandbox, true)
+  assert.equal(stored('inventory/paid').counts.vip, 1)
+  assert.equal(stored('sandbox-inventory/paid').counts.vip, 1)
+  assert.match(eventMail.at(-1).subject, /^\[Sandbox\]/)
+})
+
+test('an order of only free tiers skips payment but still uses its ticket limit', async () => {
+  const { docs, add, order, start, checkout, inbox, stored } = fixture()
+  await add(acctA, { live: liveA, sandbox: false })
+  setEvent(docs, { pricingMode: 'tiered', tiers })
+  const draft = await start('paid', [{ tierId: 'basic', quantity: 4 }])
+  const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+  assert.deepEqual([...draft.steps], ['contact', 'confirmation'])
+  await order('saveContact', { ...key, answers: buyer })
+  assert.equal((await order('complete', key)).status, 'confirmed')
+  assert.equal(checkout.length, 0)
+  assert.equal(inbox(draft.orderId).payment, undefined)
+  assert.equal(stored('inventory/paid').counts.basic, 4)
+  await assert.rejects(start('paid', [{ tierId: 'basic', quantity: 2 }], '000000000002'), { message: 'Only 1 left for Basic.' })
 })

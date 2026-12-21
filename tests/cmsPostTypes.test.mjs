@@ -5,6 +5,7 @@ import test from 'node:test'
 import { renderTemplateAsync } from '@edgedev/template-engine'
 import { buildPostTypeFields, buildTypedPost, collectPostFields, getPostTypes, postTypeKey, postTypeSchema, preparePostTypePage, postProjection, setPostPath, validateTypedPostMetadata, withPostProjection } from '../lib/cmsPostTypes.js'
 import { postSectionEntries } from '../lib/cmsPostSectionEntries.mjs'
+import { preparePostTypePageForEditor } from '../lib/cmsPostPageEditor.mjs'
 import { postSitemapOptions, reconcilePostSitemaps } from '../lib/cmsSitemapSettings.js'
 const require = createRequire(import.meta.url)
 const noPostTypeSeed = !existsSync(new URL('../../scripts/emulator/seed-post-types.mjs', import.meta.url)) && 'needs the Hub\'s scripts/emulator/seed-post-types.mjs'
@@ -14,6 +15,16 @@ const { refreshPostTypeMetadata } = require('../../functions/helpers/cmsPostType
 const block = (template, extra = {}) => ({ id: 'hero', templateVersion: 2, template, dataSources: { entries: { type: 'collection', path: 'posts' } }, ...extra })
 const page = () => ({ name: 'Stories', post: true, postType: { enabled: true, icon: 'BookOpen' }, content: [block('{{#for entry in source("entries")}}<h2>{{ entry.headline }}</h2>{{{#if {"cond":"entry.featured"}}}}<img src="{{ entry.photo }}">{{{/if}}}{{/for}}')], postContent: [{ id: 'hero', useForCustomPost: true, templateVersion: 2, template: '<h1>{{headline}}</h1><div>{{{body}}}</div>', schema: { headline: { type: 'text', required: true }, body: { type: 'richtext' }, featured: { type: 'boolean', default: false }, photo: { type: 'image' } }, values: { headline: 'Template default' } }], postStructure: [{ id: 'row', columns: [{ id: 'col', span: 12, blocks: ['hero'] }] }] })
 const post = () => ({ name: 'example', title: 'Example', blurb: 'Preview', headline: 'Actual headline', body: '<p>Actual body</p>', featured: false, photo: '' })
+
+test('editor views get a prepared valid page or the unchanged invalid draft; publishing still fails', () => {
+  const draft = page()
+  assert.deepEqual(preparePostTypePageForEditor(draft, 'stories'), { draft: preparePostTypePage(draft, 'stories'), invalid: false })
+  draft.postContent[0].schema.headline.private = true
+  const before = structuredClone(draft)
+  assert.deepEqual(preparePostTypePageForEditor(draft, 'stories'), { draft: before, invalid: true })
+  assert.deepEqual(draft, before)
+  assert.throws(() => preparePostTypePage(draft, 'stories'), /private post field/)
+})
 
 test('types are site-local, use page names/icons, and have case-sensitive stable identities', () => {
   assert.equal(getPostTypes({ a: page(), other: { ...page(), post: false } }).length, 1)
@@ -73,6 +84,17 @@ test('row reordering preserves schema identity, while incompatible fields block 
   definition.postContent[0].schema.headline.type = 'richtext'
   assert.throws(() => buildTypedPost({ page: definition, pageId: 'a', post: saved }), /fields changed/)
 })
+test('an entry saved before a detail field change can be reopened and saved', () => {
+  const definition = page()
+  const saved = buildTypedPost({ page: definition, pageId: 'a', post: post() })
+  definition.postContent[0].schema.gallery = { type: 'array', value: [], schema: { image: { type: 'image' } } }
+  assert.throws(() => buildTypedPost({ page: definition, pageId: 'a', post: saved }), /fields changed/)
+  const resaved = buildTypedPost({ page: definition, pageId: 'a', post: { ...saved, postTypeSchema: postTypeSchema(definition) }, previous: saved })
+  assert.equal(resaved.postTypeSchema, postTypeSchema(definition))
+  assert.equal(resaved.headline, 'Actual headline')
+  const editorSource = readFileSync(new URL('../components/cms/typedPosts.vue', import.meta.url), 'utf8')
+  assert.match(editorSource, /postTypeSchema: postTypeSchema\(current\) \}/)
+})
 test('the installed renderer renders a values-only post with its page template unchanged', async () => {
   const definition = preparePostTypePage(page(), 'a')
   const saved = buildTypedPost({ page: definition, pageId: 'a', post: post() })
@@ -82,7 +104,32 @@ test('the installed renderer renders a values-only post with its page template u
   assert.match(html, /Actual body/)
   assert.ok(!html.includes('Template default'))
   assert.deepEqual(preparePostTypePage(definition, 'a'), definition, 'preparation is idempotent')
-  assert.equal(definition.postContent[0].meta.cmsPost.queryItems.type, saved.type)
+  const source = definition.postContent[0].dataSources.cmsPost
+  assert.deepEqual(source.queryItems, { name: '{routeLastSegment}' }, 'the detail lookup is by slug only, since queryItems are unioned')
+  assert.deepEqual(source.query, [{ field: 'type', operator: '==', value: saved.type }], 'the post type narrows the slug matches')
+  assert.deepEqual(definition.postContent[0].meta.cmsPost.queryItems, { name: '{routeLastSegment}' })
+})
+test('a page saved with the old type-and-slug lookup is re-prepared to a slug lookup with a type filter', () => {
+  const definition = preparePostTypePage(page(), 'a')
+  const detail = definition.postContent[0]
+  const type = postTypeKey('a')
+  detail.dataSources.cmsPost.queryItems = { type, name: '{routeLastSegment}' }
+  delete detail.dataSources.cmsPost.query
+  detail.meta.cmsPost.queryItems = { type, name: '{routeLastSegment}' }
+  const prepared = preparePostTypePage(definition, 'a').postContent[0]
+  assert.deepEqual(prepared.dataSources.cmsPost.queryItems, { name: '{routeLastSegment}' })
+  assert.deepEqual(prepared.dataSources.cmsPost.query, [{ field: 'type', operator: '==', value: type }])
+  assert.deepEqual(prepared.meta.cmsPost.queryItems, { name: '{routeLastSegment}' })
+})
+test('a listing keeps the type as its only lookup, and other lookups get the type as a filter', () => {
+  const type = postTypeKey('a')
+  const listing = extra => ({ post: true, postType: { enabled: true }, content: [block('{{#for p in source("entries")}}{{p.title}}{{/for}}', { dataSources: { entries: { type: 'collection', path: 'posts', queryItems: extra } } })], postContent: [] })
+  const plain = preparePostTypePage(listing(undefined), 'a').content[0].dataSources.entries
+  assert.deepEqual(plain.queryItems, { type })
+  assert.equal(plain.query, undefined)
+  const tagged = preparePostTypePage(listing({ tags: 'Meaning' }), 'a').content[0].dataSources.entries
+  assert.deepEqual(tagged.queryItems, { tags: 'Meaning' })
+  assert.deepEqual(tagged.query, [{ field: 'type', operator: '==', value: type }])
 })
 test('publishing projection adds required dynamic fields using the existing metadata contract', () => {
   const definition = preparePostTypePage(page(), 'a')
@@ -196,7 +243,7 @@ test('legacy array directives contribute post fields to the metadata projection'
   assert.deepEqual(collectPostFields([block('{{{#array {"field":"entries"}}}}{{ item.title }}{{{/array}}}')]), ['title'])
 })
 
-test('empty entry previews show editable content without storing placeholder values', { skip: noPostTypeSeed }, async () => {
+test('empty entry previews use defaults only and store nothing', { skip: noPostTypeSeed }, async () => {
   const { buildPostTypeFixtures } = await import('../../scripts/emulator/seed-post-types.mjs')
   const { buildPostEntryPreviewBlock, postEntryPreviewRows } = await import('../lib/cmsPostEntryPreview.js')
   const definition = buildPostTypeFixtures('testorg').find(doc => doc.path.endsWith('/posttypeqa/pages/stories')).data
@@ -207,7 +254,7 @@ test('empty entry previews show editable content without storing placeholder val
   assert.equal(rows.length, 4)
   const body = buildPostEntryPreviewBlock(definition, 'storyBody', empty)
   const html = await renderTemplateAsync(body.template, body.values, body.meta, { templateVersion: 2, schema: body.schema, dataSources: body.dataSources })
-  assert.match(html, /Article body goes here/)
+  assert.doesNotMatch(html, /goes here/)
   assert.match(html, /<p>/)
   assert.doesNotMatch(html, /&lt;p|\{<p|<\/p>\}/)
   assert.deepEqual(empty, original)
@@ -277,9 +324,26 @@ test('scheduled publication guard applies to custom events as well as regular ev
   const guard = runInNewContext(`${guardSource}; canPublishEventAt`, { Date })
   const event = { endAtUtc: '2026-12-10T18:00:00.000Z', unpublishPastEvent: true }
   for (const envelope of [{ type: 'event' }, { type: 'custom-workshop', postTypeId: 'workshop' }]) {
-    assert.equal((await guard(null, { ...envelope, event }, Date.parse('2026-12-10T18:30Z'))).allowed, false)
-    assert.equal((await guard(null, { ...envelope, event }, Date.parse('2026-12-10T17:30Z'))).allowed, true)
-    assert.equal((await guard(null, { ...envelope, event: { ...event, unpublishPastEvent: false } }, Date.parse('2026-12-10T18:30Z'))).allowed, true)
+    assert.equal(guard({ ...envelope, event }, Date.parse('2026-12-10T18:30Z')).allowed, false)
+    assert.equal(guard({ ...envelope, event }, Date.parse('2026-12-10T17:30Z')).allowed, true)
+    assert.equal(guard({ ...envelope, event: { ...event, unpublishPastEvent: false } }, Date.parse('2026-12-10T18:30Z')).allowed, true)
   }
-  assert.equal((await guard(null, { type: 'post', event }, Date.parse('2026-12-10T18:30Z'))).allowed, true)
+  assert.equal(guard({ type: 'post', event }, Date.parse('2026-12-10T18:30Z')).allowed, true)
+})
+
+test('a post preview hides a section the block shows only when its text is set', async () => {
+  const { buildPostEntryPreviewBlock } = await import('../lib/cmsPostEntryPreview.js')
+  const { preparePostTypePage } = await import('../lib/cmsPostTypes.js')
+  const template = '<div>{{ richtext(body) }}{{{#if {"cond":"item.buttonText"} }}}<a href="{{ buttonUrl }}">{{ buttonText }}</a>{{{/if}}}</div>'
+  const page = preparePostTypePage({
+    post: true,
+    postType: { enabled: true },
+    postContent: [{ id: 'article', useForCustomPost: true, templateVersion: 2, template, schema: { body: { type: 'richtext', label: 'Article' }, buttonText: { type: 'text', label: 'Button text' }, buttonUrl: { type: 'text', label: 'Button link' } }, dataSources: {}, values: {} }],
+  }, 'stories')
+  const render = async (post) => {
+    const block = buildPostEntryPreviewBlock(page, 'article', post)
+    return renderTemplateAsync(block.template, block.values, block.meta, { templateVersion: 2, schema: block.schema, dataSources: block.dataSources })
+  }
+  assert.doesNotMatch(await render({ body: '<p>Text</p>' }), /<a /)
+  assert.match(await render({ body: '<p>Text</p>', buttonText: 'Read more', buttonUrl: '/more/' }), /<a href="\/more\/">Read more<\/a>/)
 })

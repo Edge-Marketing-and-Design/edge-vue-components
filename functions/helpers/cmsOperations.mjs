@@ -2312,7 +2312,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
       values: valuesField,
       index: indexField,
       area: { type: 'string', values: ['main', 'post'], default: 'main', note: '`post` places it in the page\'s post area.' },
-      useForCustomPost: { type: 'boolean', default: false, note: 'On a custom post type page (postType.enabled), with area post: the block\'s editable fields become part of every entry of the type (Use for custom posts).' },
+      useForCustomPost: { type: 'boolean', default: false, note: 'On a custom post type page (postType.enabled), with area post: the block\'s editable fields become part of every entry of the type (Use for Post Editor).' },
     },
     result: '{ siteId, pageId, instanceId, rowId }',
     problems: ['site.not-found', 'page.not-found', 'area.invalid', 'block.not-found', 'block.not-allowed-here', 'block.synced-values', 'values.template-v1', 'values.invalid', 'values.schema', 'instance.custom-post'],
@@ -2321,7 +2321,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
     scope: 'site',
     writes: 'sites',
     summary: 'Set field values on a placed block instance (Template v2, not synced), or mark a custom post type\'s detail block for its entries.',
-    effect: 'The instance\'s `values` (merged unless `replace`), `blockUpdatedAt`; `version` + 1. Template v2, non-synced instances only. `useForCustomPost` sets the instance flag of the same name on a post-area block of a custom post type page, as the block editor\'s Use for custom posts checkbox does, and prepares the page as the page editor saves it',
+    effect: 'The instance\'s `values` (merged unless `replace`), `blockUpdatedAt`; `version` + 1. Template v2, non-synced instances only. `useForCustomPost` sets the instance flag of the same name on a post-area block of a custom post type page, as the block editor\'s Use for Post Editor checkbox does, and prepares the page as the page editor saves it',
     input: {
       siteId: siteIdField,
       pageId: pageIdField,
@@ -2618,7 +2618,7 @@ export const CMS_DOCUMENT_FIELDS = Object.freeze({
     columns: ['Field', 'Type', 'Meaning'],
     fields: [
       { names: ['name'], type: 'string', meaning: 'The page\'s slug, unique across both root menus (`uniqueRootSlug`).' },
-      { names: ['postType'], type: 'object, optional', meaning: '{ enabled, icon, event } opts an index/detail page into site-local values-only post entry. Identity is the defining page ID.' },
+      { names: ['postType'], type: 'object, optional', meaning: '{ enabled, icon, event } opts an index/detail page into site-local values-only post entry. Identity is the defining page ID.', writtenBy: 'the Hub\'s page settings, `page.update` and pages copied from a template' },
       { names: ['post'], type: 'boolean', meaning: '"Is a Post Template": the page renders posts under its route; its `postContent` is the post view.', writtenBy: 'the Hub\'s page settings' },
       { names: ['type'], type: 'string array', meaning: 'Template pages only (`templates` site): `["Page"]`, `["Post"]` or both, where the template may be used.', writtenBy: 'the Hub\'s template editor' },
       { names: ['content'], type: 'array', meaning: 'Block instances of the page view (blocks contract, Block instance).' },

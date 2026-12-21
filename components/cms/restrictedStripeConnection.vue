@@ -16,9 +16,11 @@ const canManageOrg = computed(() => {
   )
 })
 const selectedConnection = computed(() => state.data?.connections.find(item => item.id === state.data.connectionId))
+// Memberships stay in the mode they started in, whatever the account uses now.
+const selectedMode = computed(() => state.data?.lockedMode || selectedConnection.value?.mode)
 const items = computed(() => (state.data?.connections || []).map(item => ({
   id: item.id,
-  label: `${item.label} · ${item.mode === 'live' ? 'Live' : 'Test'}${item.isDefault ? ' · Default' : ''}`,
+  label: `${item.label} · ${item.mode === 'live' ? 'Live' : 'Sandbox'}${item.isDefault ? ' · Default' : ''}`,
 })))
 const configured = computed(() => Boolean(state.data?.legacy || selectedConnection.value))
 const showPicker = computed(() => !state.loading && !state.data?.locked && items.value.length > 0)
@@ -142,9 +144,9 @@ watch([orgId, () => props.siteId], () => {
       </p>
       <template v-else-if="state.data">
         <p v-if="state.data.locked || state.data.legacy || selectedConnection" class="text-xs text-muted-foreground">
-          <span v-if="selectedConnection" class="font-medium text-foreground">{{ selectedConnection.label }} ({{ selectedConnection.mode === 'live' ? 'Live' : 'Test' }})</span>
+          <span v-if="selectedConnection" class="font-medium text-foreground">{{ selectedConnection.label }} ({{ selectedMode === 'live' ? 'Live' : 'Sandbox' }})</span>
           <span v-else-if="state.data.legacy" class="font-medium text-foreground">Using this site’s existing Stripe account.</span>
-          <span v-if="state.data.locked"> The account can’t be changed after paid checkout has started.</span>
+          <span v-if="state.data.locked"> The account and its live or sandbox mode can’t be changed after paid checkout has started.</span>
           <span v-else-if="state.data.legacy"> No changes are needed to keep using it.</span>
         </p>
         <div v-if="showPicker" class="flex flex-wrap items-end gap-2">
@@ -163,7 +165,7 @@ watch([orgId, () => props.siteId], () => {
             {{ state.saving ? 'Saving…' : 'Use this account' }}
           </edge-shad-button>
           <p v-if="canSave && configured" class="basis-full text-xs text-muted-foreground">
-            Prices belong to their Stripe account. Review this site’s paid plans if you switch accounts.
+            Prices belong to their Stripe account. Review this site’s paid plans if you switch accounts or sandbox mode.
           </p>
         </div>
         <p v-else-if="!configured && !state.data.locked" class="text-xs text-muted-foreground">

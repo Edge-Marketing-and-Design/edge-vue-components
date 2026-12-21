@@ -1,4 +1,4 @@
-const { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } = require('crypto')
+const { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } = require('crypto')
 const axios = require('axios')
 const Stripe = require('stripe')
 const chromium = require('@sparticuz/chromium').default
@@ -1600,10 +1600,10 @@ exports.trackHistory = onRequest(async (req, res) => {
       return
     }
     try {
-      res.status(200).json(await beginEventRegistration(orgId, data))
+      res.status(200).json(await handleEventOrderRequest(orgId, data))
     }
     catch (error) {
-      const status = { 'invalid-argument': 400, 'not-found': 404, 'failed-precondition': 409, 'unavailable': 503 }[error?.code]
+      const status = { 'invalid-argument': 400, 'not-found': 404, 'failed-precondition': 409, 'resource-exhausted': 409, 'unavailable': 503 }[error?.code]
       if (!status)
         logger.error('Event registration intake failed', { code: error?.code || 'internal' })
       res.status(status || 500).json({ error: status ? error.message : 'Registration could not be completed.' })
@@ -1864,10 +1864,6 @@ const replaceSyncedBlockIfOlder = (blocks, blockId, sourceBlock, sourceMillis) =
       cloned.useForCustomPost = currentBlock.useForCustomPost === true
     else
       delete cloned.useForCustomPost
-    if (currentBlock.eventRegistrationForm?.version === 1)
-      cloned.eventRegistrationForm = cloneValue(currentBlock.eventRegistrationForm)
-    else
-      delete cloned.eventRegistrationForm
     blocks[i] = cloned
     updated = true
   }
@@ -2046,14 +2042,16 @@ const eventEndAtMs = (eventData = {}) => {
   return Number.isFinite(fallbackMs) ? fallbackMs : Number.NaN
 }
 
-const canPublishEventAt = async (siteRef, postData = {}, publishAtMs = Date.now()) => {
+const canPublishEventAt = (postData = {}, publishAtMs = Date.now()) => {
   const rawType = String(postData?.type || 'post').trim().toLowerCase()
   if (rawType !== 'event' && !(postData?.postTypeId && postData?.event))
     return { allowed: true, reason: '' }
 
   if (['free', 'paid'].includes(postData.eventRegistration?.mode)) {
     try {
-      await publishedEventRegistrationConfig(siteRef, postData)
+      if (postData.restrictionRuleId)
+        throw new HttpsError('failed-precondition', 'Registration is not available for restricted events.')
+      validateEventRegistrationConfig(postData.eventRegistration)
     }
     catch (error) {
       return { allowed: false, reason: error.message }
@@ -2310,8 +2308,7 @@ exports.publishScheduledPosts = onSchedule(
         const siteId = pathParts[3]
         const postId = pathParts[5]
 
-        const siteRef = draftSnap.ref.parent.parent
-        const canPublish = await canPublishEventAt(siteRef, draftData, effectivePublishMs)
+        const canPublish = canPublishEventAt(draftData, effectivePublishMs)
         if (!canPublish.allowed) {
           batch.update(draftSnap.ref, {
             publishAt: Firestore.FieldValue.delete(),
@@ -5376,14 +5373,33 @@ const decodeStripeCredentials = (value, scope) => {
   return JSON.parse(Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8'))
 }
 
-const readOrgStripeConnection = async (orgId, connectionId) => {
+// Each connection holds one credential set per Stripe mode; `sandbox` picks the active one.
+const STRIPE_MODES = ['live', 'test']
+const stripeConnectionMode = data => (data.sandbox === true ? 'test' : 'live')
+const stripeCredentialScope = (ref, mode) => `${ref.path}:${mode}`
+
+const readOrgStripeConnectionModes = async (orgId, connectionId) => {
   const ref = getStripeConnectionRef(orgId, connectionId)
   const snap = await ref.get()
   if (!snap.exists)
     throw new HttpsError('failed-precondition', 'The selected Stripe connection is not available.')
   const data = snap.data()
-  const { secretKey, webhookSecret } = decodeStripeCredentials(data.credentials, ref.path)
-  return { connectionId, secretKey, webhookSecret, mode: data.mode }
+  const configs = STRIPE_MODES.filter(mode => data[mode]?.credentials).map(mode => ({
+    connectionId,
+    mode,
+    publishableKey: data[mode].publishableKey || '',
+    ...decodeStripeCredentials(data[mode].credentials, stripeCredentialScope(ref, mode)),
+  }))
+  return { activeMode: stripeConnectionMode(data), configs }
+}
+
+const readOrgStripeConnection = async (orgId, connectionId, pinnedMode = '') => {
+  const { activeMode, configs } = await readOrgStripeConnectionModes(orgId, connectionId)
+  const mode = pinnedMode || activeMode
+  const config = configs.find(item => item.mode === mode)
+  if (!config)
+    throw new HttpsError('failed-precondition', `The selected Stripe connection has no ${mode === 'test' ? 'sandbox' : 'live'} keys.`)
+  return config
 }
 
 const readLegacyStripeConfig = async (privateStripeRef) => {
@@ -5394,7 +5410,7 @@ const readLegacyStripeConfig = async (privateStripeRef) => {
 const getStripeConfigForSite = async (orgId, siteId) => {
   const binding = (await getSiteStripeBindingRef(orgId, siteId).get()).data() || {}
   if (binding.connectionId)
-    return readOrgStripeConnection(orgId, binding.connectionId)
+    return readOrgStripeConnection(orgId, binding.connectionId, binding.lockedAt ? binding.mode : '')
   return readLegacyStripeConfig(getRestrictedSiteRefs(orgId, siteId).privateStripeRef)
 }
 
@@ -5409,7 +5425,17 @@ const getStripeClientForSite = async (orgId, siteId) => stripeClientFromConfig(a
 
 const stripeConnectionSummary = (snap, defaultId) => {
   const data = snap.data()
-  return { id: snap.id, label: data.label, accountId: data.accountId, mode: data.mode, isDefault: snap.id === defaultId }
+  return {
+    id: snap.id,
+    label: data.label,
+    mode: stripeConnectionMode(data),
+    liveAccountId: data.live?.accountId || '',
+    sandboxAccountId: data.test?.accountId || '',
+    // Publishable keys are meant for browsers; secret keys never leave the server.
+    livePublishableKey: data.live?.publishableKey || '',
+    sandboxPublishableKey: data.test?.publishableKey || '',
+    isDefault: snap.id === defaultId,
+  }
 }
 
 const listOrgStripeConnections = async (orgId) => {
@@ -5428,6 +5454,34 @@ exports.listOrgStripeConnections = onCall(async (request) => {
   return { connections: await listOrgStripeConnections(orgId) }
 })
 
+const readSubmittedStripeKeys = async (value, mode) => {
+  const name = mode === 'test' ? 'sandbox' : 'live'
+  const secretKey = String(value?.secretKey || '').trim()
+  const webhookSecret = String(value?.webhookSecret || '').trim()
+  const publishableKey = String(value?.publishableKey || '').trim()
+  if (publishableKey && !new RegExp(`^pk_${mode}_[A-Za-z0-9]+$`).test(publishableKey))
+    throw new HttpsError('invalid-argument', `Enter a valid ${name} publishable key. It starts with pk_${mode}_.`)
+  if (secretKey && !new RegExp(`^(sk|rk)_${mode}_[A-Za-z0-9]+$`).test(secretKey))
+    throw new HttpsError('invalid-argument', `Enter a valid ${name} secret key. It starts with sk_${mode}_ or rk_${mode}_.`)
+  if (webhookSecret && !/^whsec_[A-Za-z0-9]+$/.test(webhookSecret))
+    throw new HttpsError('invalid-argument', `Enter a valid ${name} webhook signing secret.`)
+  let accountId = ''
+  if (secretKey) {
+    getStripeCredentialKey()
+    try {
+      const stripe = new Stripe(secretKey, { timeout: 10000, maxNetworkRetries: 1 })
+      const account = await stripe.accounts.retrieve()
+      accountId = String(account?.id || '')
+    }
+    catch {
+      throw new HttpsError('failed-precondition', `Stripe could not verify the ${name} key. Check the key and its account read permission.`)
+    }
+    if (!accountId.startsWith('acct_'))
+      throw new HttpsError('failed-precondition', 'Stripe did not return an account ID.')
+  }
+  return { mode, name, secretKey, webhookSecret, publishableKey, accountId }
+}
+
 exports.saveOrgStripeConnection = onCall(async (request) => {
   assertCallableUser(request)
   const { uid } = request.auth
@@ -5437,30 +5491,11 @@ exports.saveOrgStripeConnection = onCall(async (request) => {
     throw new HttpsError('not-found', 'Organization not found.')
   const existingId = request.data.connectionId ? readStripeSettingId(request.data.connectionId) : ''
   const label = String(request.data.label || '').trim()
-  const secretKey = String(request.data.secretKey || '').trim()
-  const webhookSecret = String(request.data.webhookSecret || '').trim()
   if (!label || label.length > 80)
     throw new HttpsError('invalid-argument', 'Enter a connection name of up to 80 characters.')
-  if ((!existingId || secretKey) && !/^(sk|rk)_(test|live)_[A-Za-z0-9]+$/.test(secretKey))
-    throw new HttpsError('invalid-argument', 'Enter a valid Stripe secret or restricted key.')
-  if ((!existingId || webhookSecret) && !/^whsec_[A-Za-z0-9]+$/.test(webhookSecret))
-    throw new HttpsError('invalid-argument', 'Enter a valid Stripe webhook signing secret.')
-  let accountId = ''
-  let mode = ''
-  if (secretKey) {
-    getStripeCredentialKey()
-    try {
-      const stripe = new Stripe(secretKey, { timeout: 10000, maxNetworkRetries: 1 })
-      const account = await stripe.accounts.retrieve()
-      accountId = String(account?.id || '')
-    }
-    catch {
-      throw new HttpsError('failed-precondition', 'Stripe could not verify this key. Check the key and its account read permission.')
-    }
-    if (!accountId.startsWith('acct_'))
-      throw new HttpsError('failed-precondition', 'Stripe did not return an account ID.')
-    mode = secretKey.split('_')[1]
-  }
+  const sandbox = request.data.sandbox === true
+  const submitted = (await Promise.all(STRIPE_MODES.map(mode => readSubmittedStripeKeys(request.data[mode], mode))))
+    .filter(keys => keys.secretKey || keys.webhookSecret || keys.publishableKey)
   const orgSettings = getOrgStripeSettings(orgId)
   const newId = request.data.newConnectionId ? readStripeSettingId(request.data.newConnectionId) : randomUUID()
   const ref = getStripeConnectionRef(orgId, existingId || newId)
@@ -5470,24 +5505,35 @@ exports.saveOrgStripeConnection = onCall(async (request) => {
       throw new HttpsError('not-found', 'Stripe connection not found.')
     if (!existingId && existing.exists)
       throw new HttpsError('already-exists', 'Stripe connection already exists.')
-    const previous = existing.data()
-    if (previous && secretKey && (previous.accountId !== accountId || previous.mode !== mode))
-      throw new HttpsError('failed-precondition', 'A replacement key must belong to the same Stripe account and mode. Add a new connection instead.')
-    if (!existingId) {
-      const sameAccount = await transaction.get(orgSettings.collection('connections').where('accountId', '==', accountId))
-      if (sameAccount.docs.some(snap => snap.data().mode === mode))
-        throw new HttpsError('already-exists', 'This Stripe account and mode are already connected. Edit the existing connection.')
+    const previous = existing.data() || {}
+    const patch = { label, sandbox, updatedBy: uid, updatedAt: Date.now() }
+    for (const { mode, name, secretKey, webhookSecret, publishableKey, accountId } of submitted) {
+      const saved = previous[mode]
+      const sameAccount = Boolean(saved) && (!accountId || saved.accountId === accountId)
+      if (saved && !sameAccount && mode === 'live')
+        throw new HttpsError('failed-precondition', 'A replacement live key must belong to the same Stripe account. Add a new connection instead.')
+      // All three values belong to one account, so a different sandbox needs a full set.
+      if (!sameAccount && (!secretKey || !webhookSecret || !publishableKey))
+        throw new HttpsError('invalid-argument', `Enter the ${name} publishable key, secret key, and webhook signing secret.`)
+      if (!sameAccount) {
+        const matches = await transaction.get(orgSettings.collection('connections').where(`${mode}.accountId`, '==', accountId))
+        if (matches.docs.some(snap => snap.id !== ref.id))
+          throw new HttpsError('already-exists', `This ${name} Stripe account is already connected. Edit the existing connection.`)
+      }
+      const scope = stripeCredentialScope(ref, mode)
+      const old = sameAccount ? decodeStripeCredentials(saved.credentials, scope) : {}
+      patch[mode] = {
+        accountId: accountId || saved.accountId,
+        publishableKey: publishableKey || saved.publishableKey,
+        credentials: encodeStripeCredentials({
+          secretKey: secretKey || old.secretKey,
+          webhookSecret: webhookSecret || old.webhookSecret,
+        }, scope),
+      }
     }
-    const patch = { label, updatedBy: uid, updatedAt: Date.now() }
-    if (secretKey || webhookSecret) {
-      const old = previous ? decodeStripeCredentials(previous.credentials, ref.path) : {}
-      patch.credentials = encodeStripeCredentials({
-        secretKey: secretKey || old.secretKey,
-        webhookSecret: webhookSecret || old.webhookSecret,
-      }, ref.path)
-    }
-    if (!previous)
-      Object.assign(patch, { accountId, mode })
+    const activeMode = stripeConnectionMode(patch)
+    if (!patch[activeMode] && !previous[activeMode])
+      throw new HttpsError('failed-precondition', sandbox ? 'Add sandbox keys before turning on sandbox mode.' : 'Add live keys, or turn on sandbox mode.')
     transaction.set(ref, patch, { merge: true })
     if (request.data.makeDefault === true || !settingsSnap.data()?.defaultConnectionId)
       transaction.set(orgSettings, { defaultConnectionId: ref.id }, { merge: true })
@@ -5537,6 +5583,7 @@ exports.getRestrictedStripeConnection = onCall(async (request) => {
     connections,
     connectionId: data.connectionId || '',
     legacy: !data.connectionId && Boolean(legacy.secretKey),
+    lockedMode: (data.lockedAt && data.mode) || '',
     locked: Boolean(data.lockedAt) || await hasRestrictedStripeHistory(query => query.get(), audienceUsersRef),
   }
 })
@@ -5564,30 +5611,35 @@ exports.setRestrictedStripeConnection = onCall(async (request) => {
   return { connectionId }
 })
 
-const lockRestrictedStripeConnection = async (orgId, siteId, expectedId) => {
+// The lock also pins the Stripe mode: customers and subscriptions exist in only one mode.
+const lockRestrictedStripeConnection = async (orgId, siteId, { connectionId = '', mode = '' }) => {
   const ref = getSiteStripeBindingRef(orgId, siteId)
   await db.runTransaction(async (transaction) => {
     const current = (await transaction.get(ref)).data() || {}
-    if ((current.connectionId || '') !== expectedId)
+    if ((current.connectionId || '') !== connectionId || (connectionId && current.lockedAt && current.mode !== mode))
       throw new HttpsError('failed-precondition', 'The site’s Stripe account changed. Restart checkout.')
     if (!current.lockedAt)
-      transaction.set(ref, { lockedAt: Date.now() }, { merge: true })
+      transaction.set(ref, { lockedAt: Date.now(), ...(connectionId ? { mode } : {}) }, { merge: true })
   })
 }
 
 const EVENT_INTAKE_TYPES = new Set(['text', 'textarea', 'email', 'tel', 'select', 'checkbox'])
 const EVENT_PAYMENT_PURPOSE = 'event-registration'
-const EVENT_BILLING_TTL_MS = 7 * 24 * 60 * 60 * 1000
-
-const isEventRegistrationPrice = price => price?.active === true && price.type === 'one_time'
-  && !price.recurring && !price.custom_unit_amount && Number.isInteger(price.unit_amount) && price.unit_amount > 0
-  && /^[a-z]{3}$/.test(price.currency || '')
-
-const formatEventStripePrice = (price) => {
-  const currency = price.currency.toUpperCase()
-  const format = new Intl.NumberFormat('en', { style: 'currency', currency })
-  const digits = ['ISK', 'UGX'].includes(currency) ? 2 : format.resolvedOptions().maximumFractionDigits
-  return format.format(price.unit_amount / (10 ** digits))
+const EVENT_HOLD_MS = 15 * 60 * 1000
+// Stripe requires Checkout Sessions to stay open for at least 30 minutes.
+const EVENT_CHECKOUT_MS = 31 * 60 * 1000
+const EVENT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000
+const EVENT_PAYMENT_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const EVENT_REGISTRATION_ORDER_LIMIT = 20
+const eventTicketLimit = value => Number.isSafeInteger(value) && value >= 1 && value <= 100000
+const eventTicketId = value => typeof value === 'string' && /^[a-z0-9_-]{1,64}$/i.test(value) && value !== 'single'
+const eventTicketMinimum = { usd: 50, cad: 50, eur: 50, gbp: 30 }
+const eventTicketAmountMinor = (value, currency, allowFree = false) => {
+  if (typeof value !== 'string' || !/^(?:\d{1,5}(?:\.\d{0,2})?|\.\d{1,2})$/.test(value.trim()))
+    return null
+  const [whole, decimal = ''] = value.trim().split('.')
+  const minor = Number(whole) * 100 + Number(decimal.padEnd(2, '0'))
+  return (minor >= eventTicketMinimum[currency] || (allowFree && minor === 0)) ? minor : null
 }
 
 exports.getEventRegistrationStripeOptions = onCall(async (request) => {
@@ -5595,22 +5647,7 @@ exports.getEventRegistrationStripeOptions = onCall(async (request) => {
   const orgId = readStripeSettingId(request.data.orgId)
   const siteId = readStripeSettingId(request.data.siteId)
   await assertSiteStripeSettingsAccess(request.auth.uid, orgId, siteId)
-  const connections = await listOrgStripeConnections(orgId)
-  const connectionId = request.data.connectionId ? readStripeSettingId(request.data.connectionId) : ''
-  if (!connectionId)
-    return { connections, prices: [] }
-  try {
-    const stripe = stripeClientFromConfig(await readOrgStripeConnection(orgId, connectionId))
-    const list = await stripe.prices.list({ active: true, type: 'one_time', limit: 100, expand: ['data.product'] }).autoPagingToArray({ limit: 200 })
-    const prices = list.filter(isEventRegistrationPrice).map((price) => {
-      const product = typeof price.product === 'object' ? price.product : {}
-      return { id: price.id, label: `${price.nickname || product.name || 'One-time price'} · ${formatEventStripePrice(price)}` }
-    })
-    return { connections, prices }
-  }
-  catch {
-    return { connections, prices: [], priceError: 'Stripe prices could not be loaded. Check the connection and its catalog permissions.' }
-  }
+  return { connections: await listOrgStripeConnections(orgId) }
 })
 
 const validateEventRegistrationConfig = (value) => {
@@ -5623,34 +5660,49 @@ const validateEventRegistrationConfig = (value) => {
     const label = String(field?.label || '').trim()
     const id = String(field?.id || '')
     const type = field?.type
+    const scope = field?.scope === undefined ? 'order' : field.scope
     const options = (Array.isArray(field?.options) ? field.options : []).map(option => String(option).trim()).filter(Boolean)
-    if (!/^[a-z0-9_-]{1,64}$/i.test(id) || ids.has(id) || !EVENT_INTAKE_TYPES.has(type) || !label || label.length > 80)
+    if (!/^[a-z0-9_-]{1,64}$/i.test(id) || ids.has(id) || !EVENT_INTAKE_TYPES.has(type) || !['order', 'attendee'].includes(scope) || !label || label.length > 80)
       throw new HttpsError('failed-precondition', 'The registration form contains an invalid field.')
     if (type === 'select' && (!options.length || options.length > 30 || new Set(options).size !== options.length || options.some(option => option.length > 80)))
       throw new HttpsError('failed-precondition', 'A registration dropdown has invalid choices.')
     ids.add(id)
-    return { id, label, type, required: field.required === true, options: type === 'select' ? options : [] }
+    return { id, label, type, scope, required: field.required === true, options: type === 'select' ? options : [] }
   })
   const { mode } = value
   const connectionId = String(value.connectionId || '').trim()
-  const priceId = String(value.priceId || '').trim()
-  if (mode === 'paid' && (!validStripeSettingId(connectionId) || !/^price_[A-Za-z0-9]+$/.test(priceId)))
-    throw new HttpsError('failed-precondition', 'Paid registration needs a Stripe connection and price.')
-  return { mode, fields, connectionId, priceId }
-}
-
-// Keep in sync with edge/lib/cmsEventRegistration.mjs. The digest detects
-// stale field mappings after a block release; it is not an authorization check.
-const eventFormSource = (block) => {
-  const source = JSON.stringify([block.template || block.content || '', block.values || {}, block.schema || {}], (_, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
-      : value,
-  )
-  let hash = 2166136261
-  for (let index = 0; index < source.length; index++)
-    hash = Math.imul(hash ^ source.charCodeAt(index), 16777619)
-  return (hash >>> 0).toString(16)
+  if (mode === 'free')
+    return { mode, fields }
+  if (!validStripeSettingId(connectionId))
+    throw new HttpsError('failed-precondition', 'Paid registration needs a Stripe account.')
+  const currency = value.currency === undefined ? 'usd' : value.currency
+  if (typeof currency !== 'string' || !Object.hasOwn(eventTicketMinimum, currency))
+    throw new HttpsError('failed-precondition', 'Choose a supported ticket currency.')
+  const pricingMode = value.pricingMode === 'tiered' ? 'tiered' : 'single'
+  let tickets
+  if (pricingMode === 'single') {
+    const unitAmount = eventTicketAmountMinor(value.amount, currency)
+    if (unitAmount === null || !eventTicketLimit(value.maxTickets))
+      throw new HttpsError('failed-precondition', 'Set a valid price per ticket and total ticket limit.')
+    tickets = [{ id: 'single', label: 'Admission', unitAmount, maxTickets: value.maxTickets }]
+  }
+  else {
+    if (!Array.isArray(value.tiers) || !value.tiers.length || value.tiers.length > 20)
+      throw new HttpsError('failed-precondition', 'Add 1–20 ticket tiers.')
+    const tierIds = new Set()
+    const labels = new Set()
+    tickets = value.tiers.map((tier) => {
+      const label = typeof tier?.label === 'string' ? tier.label.trim() : ''
+      const unitAmount = eventTicketAmountMinor(tier?.amount, currency, true)
+      if (!eventTicketId(tier?.id) || tierIds.has(tier.id) || !label || label.length > 80 || labels.has(label.toLowerCase())
+        || unitAmount === null || !eventTicketLimit(tier.maxTickets))
+        throw new HttpsError('failed-precondition', 'Each tier needs a unique name, a valid price, and a ticket limit.')
+      tierIds.add(tier.id)
+      labels.add(label.toLowerCase())
+      return { id: tier.id, label, unitAmount, maxTickets: tier.maxTickets }
+    })
+  }
+  return { mode, fields, connectionId, currency, pricingMode, tickets }
 }
 
 const publishedEventRegistrationConfig = async (siteRef, post) => {
@@ -5659,34 +5711,22 @@ const publishedEventRegistrationConfig = async (siteRef, post) => {
     return validateEventRegistrationConfig(config)
   if (post.restrictionRuleId)
     throw new HttpsError('failed-precondition', 'Registration is not available for restricted events.')
-
-  let blocks = post.content
   if (post.postTypeId) {
     const definition = await siteRef.collection('published').doc(readStripeSettingId(post.postTypeId)).get()
     const page = definition.data()
     if (page?.post !== true || page.postType?.enabled !== true || page.postType.event !== true)
       throw new HttpsError('failed-precondition', 'Publish the event post type before accepting registrations.')
-    blocks = page.postContent
   }
-  // Keep this field contract aligned with edge/lib/cmsEventRegistration.mjs.
-  const forms = (Array.isArray(blocks) ? blocks : []).filter(block => block?.eventRegistrationForm?.version === 1)
-  if (forms.length > 1)
-    throw new HttpsError('failed-precondition', 'Mark only one form as the event registration form on the detail layout.')
-  if (!forms.length)
-    return validateEventRegistrationConfig(config)
-  const form = forms[0]
-  if (form.eventRegistrationForm.source !== eventFormSource(form))
-    throw new HttpsError('failed-precondition', 'The registration form changed. Save its block again and publish the detail layout.')
-  return validateEventRegistrationConfig({ ...config, fields: form.eventRegistrationForm.fields })
+  return validateEventRegistrationConfig(config)
 }
 
-const eventRegistrationAnswers = (config, submitted) => {
+const eventQuestions = (order, scope) => order.questions.filter(field => field.scope === scope)
+
+const readEventAnswers = (questions, submitted) => {
   if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted))
     throw new HttpsError('invalid-argument', 'Registration answers are required.')
-  const fields = []
-  let email = ''
-  let name = ''
-  for (const field of config.fields) {
+  const answers = {}
+  for (const field of questions) {
     const raw = Object.hasOwn(submitted, field.id) ? submitted[field.id] : undefined
     const checkbox = field.type === 'checkbox'
     const value = checkbox ? (raw === true) : (typeof raw === 'string' ? raw.trim() : '')
@@ -5701,88 +5741,115 @@ const eventRegistrationAnswers = (config, submitted) => {
       throw new HttpsError('invalid-argument', `Choose a listed option for ${field.label}.`)
     if (value && field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))
       throw new HttpsError('invalid-argument', `Enter a valid email for ${field.label}.`)
-    if (value && field.type === 'email' && !email)
-      email = value
-    if (value && field.type === 'text' && !name && (field.id === 'name' || /^(full )?name$/i.test(field.label)))
-      name = value
-    fields.push({ id: field.id, name: field.label, value })
+    answers[field.id] = value
   }
-  return { fields, email, name }
+  return answers
 }
 
-const eventIntakeRefs = (orgId, siteId, id) => {
+const describeEventAnswers = (questions, answers) => questions.map(field => ({
+  id: field.id,
+  name: field.label,
+  value: answers?.[field.id] ?? (field.type === 'checkbox' ? false : ''),
+}))
+
+const eventContact = (order) => {
+  const questions = eventQuestions(order, 'order')
+  const first = match => questions.filter(match).map(field => order.answers?.[field.id]).find(Boolean) || ''
+  return {
+    email: first(field => field.type === 'email'),
+    name: first(field => field.type === 'text' && (field.id === 'name' || /^(full )?name$/i.test(field.label))),
+  }
+}
+
+const eventOrderRefs = (orgId, siteId, orderId) => {
   const { siteRef } = getRestrictedSiteRefs(orgId, siteId)
   const ref = db.collection('cms-private-event-registration').doc(orgId).collection('sites').doc(siteId)
-  return { attempt: ref.collection('attempts').doc(id), inbox: siteRef.collection('lead-actions').doc(`event-registration-${id}`) }
-}
-
-const eventReturnUrls = async (orgId, siteId, candidate, registrationId) => {
-  try {
-    const settings = (await db.collection('organizations').doc(orgId).collection('published-site-settings').doc(siteId).get()).data() || {}
-    const url = new URL(String(candidate || ''))
-    const known = (Array.isArray(settings.domains) ? settings.domains : []).some((domain) => {
-      const value = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0]
-      return value === url.host.toLowerCase()
-    })
-    if (!known || url.protocol !== 'https:' || url.username || url.password)
-      throw new Error('Invalid site origin')
-    url.search = ''
-    url.hash = ''
-    url.searchParams.set('registration', 'received')
-    url.searchParams.set('registrationId', registrationId)
-    const successUrl = url.toString()
-    url.searchParams.set('registration', 'cancelled')
-    return { successUrl, cancelUrl: url.toString() }
-  }
-  catch {
-    throw new HttpsError('invalid-argument', 'Payment must return to a published domain for this site.')
+  return {
+    siteRef,
+    order: ref.collection('event-orders').doc(orderId),
+    inbox: siteRef.collection('lead-actions').doc(`event-registration-${orderId}`),
+    // Sandbox orders never use up real tickets.
+    inventory: ({ eventPostId, stripeMode }) => ref.collection(stripeMode === 'test' ? 'sandbox-inventory' : 'inventory').doc(eventPostId),
   }
 }
 
-const confirmedEventRegistration = (attempt, paymentStatus) => ({
-  action: 'Event Registration',
-  timestamp: Firestore.FieldValue.serverTimestamp(),
-  data: {
-    siteId: attempt.siteId,
-    eventPostId: attempt.eventPostId,
-    eventTitle: attempt.eventTitle,
-    registrationMode: attempt.mode,
-    paymentStatus,
-    fields: attempt.fields,
-    ...(attempt.name ? { name: attempt.name } : {}),
-    ...(attempt.email ? { email: attempt.email } : {}),
-    ...(paymentStatus === 'paid' ? { payment: { amount: attempt.amount, currency: attempt.currency } } : {}),
-  },
-})
+const eventOrderSecret = (orgId, siteId, orderId) =>
+  createHmac('sha256', String(process.env.CMS_EVENT_REGISTRATION_INTAKE_KEY || '')).update(`${orgId}:${siteId}:${orderId}`).digest('hex')
 
-const notifyEventRegistration = async (orgId, attempt) => {
-  try {
-    const recipient = await getSiteSettingsEmail(orgId, attempt.siteId)
-    if (!recipient)
-      return
-    await sendContactFormEmail({
-      to: [recipient],
-      replyTo: attempt.email || '',
-      subject: `Event registration: ${attempt.eventTitle}`,
-      data: {},
-      entries: attempt.fields.map(field => ({ key: field.name, value: field.value })),
-      orgId,
-    })
-  }
-  catch {
-    logger.warn('Event registration notification failed; the inbox entry is retained')
+const readEventOrder = async (orgId, data) => {
+  const siteId = readStripeSettingId(data.siteId)
+  const orderId = String(data.orderId || '')
+  const secret = Buffer.from(String(data.orderSecret || ''))
+  const expected = Buffer.from(eventOrderSecret(orgId, siteId, orderId))
+  const refs = /^[a-f0-9]{64}$/.test(orderId) ? eventOrderRefs(orgId, siteId, orderId) : null
+  // One answer for a wrong ID and a wrong secret, so neither can be probed.
+  const valid = refs && secret.length === expected.length && timingSafeEqual(secret, expected)
+  const order = valid && (await refs.order.get()).data()
+  if (!order)
+    throw new HttpsError('not-found', 'This registration was not found.')
+  return { refs, order }
+}
+
+const eventOrderStatus = (order) => {
+  const lapsed = order.status === 'draft' && !order.checkoutSessionId && order.holdExpiresAt && order.holdExpiresAt <= Date.now()
+  return lapsed ? 'expired' : order.status
+}
+
+const eventOrderSteps = (order) => {
+  const steps = eventQuestions(order, 'attendee').length ? ['attendees'] : []
+  if (order.amount > 0)
+    steps.push('payment')
+  else if (eventQuestions(order, 'order').length)
+    steps.push('contact')
+  return [...steps, 'confirmation']
+}
+
+const eventOrderNextStep = (order) => {
+  if (eventOrderStatus(order) !== 'draft')
+    return 'confirmation'
+  const [first, second] = eventOrderSteps(order)
+  const attendeesDone = first === 'attendees' && order.attendees.length > 0 && second !== 'confirmation'
+  return attendeesDone ? second : first
+}
+
+const eventOrderView = (order) => {
+  const status = eventOrderStatus(order)
+  return {
+    orderId: order.orderId,
+    status,
+    steps: eventOrderSteps(order),
+    nextStep: eventOrderNextStep(order),
+    holdExpiresAt: status === 'draft' ? order.holdExpiresAt : null,
+    eventPostId: order.eventPostId,
+    eventTitle: order.eventTitle,
+    eventUrl: order.eventUrl,
+    tickets: order.tickets.map(ticket => ({ tierId: ticket.id, label: ticket.label, unitAmount: ticket.unitAmount, quantity: ticket.quantity })),
+    quantity: order.quantity,
+    amount: order.amount,
+    currency: order.currency,
+    sandbox: order.stripeMode === 'test',
+    questions: status === 'draft' ? order.questions : [],
+    answers: status === 'draft' ? order.answers : null,
+    attendees: status === 'draft' ? order.attendees : [],
   }
 }
 
-const beginEventRegistration = async (orgIdValue, data = {}) => {
-  const orgId = readStripeSettingId(orgIdValue)
-  const siteId = readStripeSettingId(data?.siteId)
-  const eventPostId = readStripeSettingId(data?.postId)
-  const requestId = String(data?.requestId || '')
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId))
-    throw new HttpsError('invalid-argument', 'A unique registration request ID is required.')
-  const { siteRef } = getRestrictedSiteRefs(orgId, siteId)
-  const snapshot = await siteRef.collection('published_posts').doc(eventPostId).get()
+const assertEventOrderOpen = (order) => {
+  const status = eventOrderStatus(order)
+  if (status === 'expired')
+    throw new HttpsError('failed-precondition', 'This registration expired. Start again from the event page.')
+  if (status !== 'draft')
+    throw new HttpsError('failed-precondition', 'This registration is already complete.')
+}
+
+const assertEventOrderAnswered = (order) => {
+  if (eventQuestions(order, 'attendee').length && !order.attendees.length)
+    throw new HttpsError('failed-precondition', 'Complete the attendee details first.')
+  if (eventQuestions(order, 'order').length && !order.answers)
+    throw new HttpsError('failed-precondition', 'Complete your contact details first.')
+}
+
+const assertEventAcceptsRegistration = (snapshot) => {
   if (!snapshot.exists)
     throw new HttpsError('not-found', 'This event is not published.')
   const post = snapshot.data() || {}
@@ -5792,119 +5859,481 @@ const beginEventRegistration = async (orgIdValue, data = {}) => {
     throw new HttpsError('failed-precondition', 'Registration for this event is closed.')
   if (post.restrictionRuleId)
     throw new HttpsError('failed-precondition', 'Registration is not available for restricted events.')
-  const config = await publishedEventRegistrationConfig(siteRef, post)
-  const answers = eventRegistrationAnswers(config, data.answers)
-  const id = createHash('sha256').update(`${orgId}:${siteId}:${eventPostId}:${requestId.toLowerCase()}`).digest('hex')
-  const refs = eventIntakeRefs(orgId, siteId, id)
-  const fingerprint = createHash('sha256').update(JSON.stringify({ config, answers })).digest('hex')
-  const base = { siteId, eventPostId, eventTitle: String(post.title || post.name || 'Event').slice(0, 200), mode: config.mode, ...answers }
-
-  if (config.mode === 'free') {
-    const inserted = await db.runTransaction(async (transaction) => {
-      const [saved, priorAttempt] = await Promise.all([transaction.get(refs.inbox), transaction.get(refs.attempt)])
-      if (saved.exists)
-        return false
-      if (priorAttempt.exists)
-        throw new HttpsError('failed-precondition', 'This request already started a paid registration. Reload the event and start again.')
-      transaction.set(refs.inbox, confirmedEventRegistration(base, 'not_required'))
-      return true
-    })
-    if (inserted)
-      await notifyEventRegistration(orgId, base)
-    return { status: 'confirmed', registrationId: id }
-  }
-
-  const urls = await eventReturnUrls(orgId, siteId, data.returnUrl, id)
-  const pending = (await refs.attempt.get()).data()
-  if (pending?.fingerprint && pending.fingerprint !== fingerprint)
-    throw new HttpsError('failed-precondition', 'Your registration or its price changed. Reload the event and start again.')
-  if (pending?.status === 'confirmed')
-    return { status: 'confirmed', registrationId: id }
-  if (pending?.status === 'expired')
-    throw new HttpsError('failed-precondition', 'This checkout expired. Start a new registration.')
-  const stripe = stripeClientFromConfig(await readOrgStripeConnection(orgId, config.connectionId))
-  if (pending?.checkoutSessionId) {
-    const previous = await stripe.checkout.sessions.retrieve(pending.checkoutSessionId)
-    if (previous.status === 'open' && previous.url)
-      return { status: 'checkout', registrationId: id, checkoutUrl: previous.url }
-    if (previous.status === 'complete')
-      return { status: 'processing', registrationId: id }
-    throw new HttpsError('failed-precondition', 'This checkout expired. Start a new registration.')
-  }
-  let price
-  try {
-    price = await stripe.prices.retrieve(config.priceId)
-  }
-  catch {
-    throw new HttpsError('failed-precondition', 'This event’s Stripe price is not available.')
-  }
-  if (!isEventRegistrationPrice(price))
-    throw new HttpsError('failed-precondition', 'This event needs an active, fixed, one-time Stripe price.')
-  const now = Date.now()
-  const attempt = await db.runTransaction(async (transaction) => {
-    const [existing, inbox] = await Promise.all([transaction.get(refs.attempt), transaction.get(refs.inbox)])
-    if (inbox.exists)
-      return { status: 'confirmed' }
-    const previous = existing.data()
-    if (previous) {
-      if (previous.fingerprint !== fingerprint || previous.status === 'expired' || now - previous.createdAt > 43200000)
-        throw new HttpsError('failed-precondition', 'This checkout changed or expired. Start a new registration.')
-      return previous
-    }
-    const next = {
-      ...base, fingerprint, status: 'pending', connectionId: config.connectionId, priceId: config.priceId,
-      amount: price.unit_amount, currency: price.currency, ...urls, createdAt: now,
-      expiresAt: new Date(now + EVENT_BILLING_TTL_MS),
-    }
-    transaction.set(refs.attempt, next)
-    return next
-  })
-  if (attempt.status === 'confirmed')
-    return { status: 'confirmed', registrationId: id }
-  const session = await stripe.checkout.sessions.create({
-    mode: 'payment',
-    line_items: [{ price: attempt.priceId, quantity: 1 }],
-    success_url: attempt.successUrl,
-    cancel_url: attempt.cancelUrl,
-    ...(attempt.email ? { customer_email: attempt.email } : {}),
-    client_reference_id: id,
-    metadata: { paymentPurpose: EVENT_PAYMENT_PURPOSE, paymentConnectionId: attempt.connectionId, orgId, siteId, eventPostId, eventRegistrationId: id },
-  }, { idempotencyKey: `cms-event-${id}` })
-  if (!session.url)
-    throw new HttpsError('unavailable', 'Stripe checkout is not available right now.')
-  await refs.attempt.set({ checkoutSessionId: session.id }, { merge: true })
-  return { status: 'checkout', registrationId: id, checkoutUrl: session.url }
+  return post
 }
 
-const finishEventRegistration = async ({ orgId, connectionId, event, object, metadata }) => {
-  const { siteId, eventPostId, eventRegistrationId } = metadata
-  if (!validStripeSettingId(siteId) || !validStripeSettingId(eventPostId) || !/^[a-f0-9]{64}$/.test(eventRegistrationId || '')
-    || object.client_reference_id !== eventRegistrationId || object.mode !== 'payment' || !object.id
+const readEventPageUrl = async (orgId, siteId, candidate) => {
+  try {
+    const settings = (await db.collection('organizations').doc(orgId).collection('published-site-settings').doc(siteId).get()).data() || {}
+    const url = new URL(String(candidate || ''))
+    const known = (Array.isArray(settings.domains) ? settings.domains : []).some((domain) => {
+      const value = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0]
+      return value === url.host.toLowerCase()
+    })
+    const local = process.env.FUNCTIONS_EMULATOR === 'true' && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)
+    if ((!local && (!known || url.protocol !== 'https:')) || url.username || url.password)
+      throw new Error('Invalid site origin')
+    return `${url.origin}${url.pathname}`
+  }
+  catch {
+    throw new HttpsError('invalid-argument', 'Registration must start on a published domain for this site.')
+  }
+}
+
+// Draft holds lapse on their own. An attached Stripe checkout must settle first.
+const readEventInventory = (snapshot) => {
+  const data = snapshot.data() || {}
+  const now = Date.now()
+  return {
+    pricingMode: data.pricingMode || '',
+    counts: data.counts || {},
+    holds: Object.fromEntries(Object.entries(data.holds || {}).filter(([, hold]) => hold.until === null || hold.until > now)),
+  }
+}
+
+const eventTicketsTaken = (inventory, ticketId) => Object.values(inventory.holds)
+  .reduce((total, hold) => total + (hold.tickets[ticketId] || 0), inventory.counts[ticketId] || 0)
+
+const eventOrderUsesInventory = order => order.mode === 'paid'
+
+const writeEventHold = (transaction, refs, order, inventory, until) => {
+  if (!eventOrderUsesInventory(order))
+    return
+  const holds = { ...inventory.holds }
+  if (until !== 0)
+    holds[order.orderId] = { until, tickets: Object.fromEntries(order.tickets.map(ticket => [ticket.id, ticket.quantity])) }
+  else
+    delete holds[order.orderId]
+  transaction.set(refs.inventory(order), { ...inventory, pricingMode: order.pricingMode, holds })
+}
+
+const closeEventOrder = (transaction, refs, order, inventory) => {
+  writeEventHold(transaction, refs, order, inventory, 0)
+  transaction.set(refs.order, { status: 'expired', answers: null, attendees: [], expiresAt: new Date(Date.now() + EVENT_DRAFT_TTL_MS) }, { merge: true })
+}
+
+const eventRegistrationInboxEntry = (order, contact, paymentStatus) => {
+  const attendeeQuestions = eventQuestions(order, 'attendee')
+  const seats = order.tickets.flatMap(ticket => Array.from({ length: ticket.quantity }, () => ticket.label))
+  return {
+    action: 'Event Registration',
+    timestamp: Firestore.FieldValue.serverTimestamp(),
+    data: {
+      siteId: order.siteId,
+      eventPostId: order.eventPostId,
+      eventTitle: order.eventTitle,
+      registrationMode: order.mode,
+      paymentStatus,
+      ...(order.stripeMode === 'test' ? { sandbox: true } : {}),
+      quantity: order.quantity,
+      ...(order.mode === 'paid' ? { tickets: order.tickets.map(({ label, quantity }) => ({ label, quantity })) } : {}),
+      fields: describeEventAnswers(eventQuestions(order, 'order'), order.answers),
+      ...(order.attendees.length
+        ? {
+            attendees: order.attendees.map((answers, index) => ({
+              ...(order.mode === 'paid' ? { ticketLabel: seats[index] } : {}),
+              fields: describeEventAnswers(attendeeQuestions, answers),
+            })),
+          }
+        : {}),
+      ...(contact.name ? { name: contact.name } : {}),
+      ...(contact.email ? { email: contact.email } : {}),
+      ...(paymentStatus === 'paid' ? { payment: { amount: order.amount, currency: order.currency } } : {}),
+    },
+  }
+}
+
+// Moves held tickets to the confirmed count and writes the one Inbox entry.
+const confirmEventOrder = (transaction, refs, order, inventory, paymentStatus, fallbackEmail = '') => {
+  const contact = eventContact(order)
+  const entry = eventRegistrationInboxEntry(order, { ...contact, email: contact.email || fallbackEmail }, paymentStatus)
+  if (eventOrderUsesInventory(order)) {
+    const counts = { ...inventory.counts }
+    for (const ticket of order.tickets)
+      counts[ticket.id] = (counts[ticket.id] || 0) + ticket.quantity
+    writeEventHold(transaction, refs, order, { ...inventory, counts }, 0)
+  }
+  transaction.set(refs.inbox, entry)
+  transaction.set(refs.order, { status: 'confirmed', answers: null, attendees: [], expiresAt: new Date(Date.now() + EVENT_PAYMENT_TTL_MS) }, { merge: true })
+  return entry.data
+}
+
+const notifyEventRegistration = async (orgId, data) => {
+  try {
+    const recipient = await getSiteSettingsEmail(orgId, data.siteId)
+    if (!recipient)
+      return
+    await sendContactFormEmail({
+      to: [recipient],
+      replyTo: data.email || '',
+      subject: `${data.sandbox ? '[Sandbox] ' : ''}Event registration: ${data.eventTitle}`,
+      data: {},
+      entries: [
+        { key: 'Tickets', value: data.tickets ? data.tickets.map(ticket => `${ticket.quantity} × ${ticket.label}`).join(', ') : data.quantity },
+        ...data.fields.map(field => ({ key: field.name, value: field.value })),
+        ...(data.attendees || []).flatMap(({ ticketLabel, fields }, index) => fields.map(field => ({
+          key: `Attendee ${index + 1}${ticketLabel ? ` (${ticketLabel})` : ''}: ${field.name}`,
+          value: field.value,
+        }))),
+      ],
+      orgId,
+    })
+  }
+  catch {
+    logger.warn('Event registration notification failed; the inbox entry is retained')
+  }
+}
+
+const readEventTickets = (config, submitted) => {
+  const picks = (Array.isArray(submitted) ? submitted : []).filter(pick => pick?.quantity !== 0)
+  const valid = picks.length > 0 && picks.every(pick => Number.isSafeInteger(pick?.quantity) && pick.quantity > 0)
+  if (!valid || picks.reduce((sum, pick) => sum + pick.quantity, 0) > EVENT_REGISTRATION_ORDER_LIMIT)
+    throw new HttpsError('invalid-argument', 'Choose 1–20 tickets per order.')
+  const options = config.mode === 'free' ? [{ id: 'single', label: 'Registration', unitAmount: 0 }] : config.tickets
+  const quantities = new Map()
+  for (const pick of picks) {
+    const id = config.pricingMode === 'tiered' ? pick.tierId : 'single'
+    if (quantities.has(id) || !options.some(option => option.id === id))
+      throw new HttpsError('invalid-argument', 'Choose an available ticket.')
+    quantities.set(id, pick.quantity)
+  }
+  // Keep the event's ticket order; attendee details follow it.
+  return options.filter(option => quantities.has(option.id)).map(({ id, label, unitAmount, maxTickets }) => ({
+    id, label, unitAmount, quantity: quantities.get(id), ...(maxTickets ? { maxTickets } : {}),
+  }))
+}
+
+const createEventOrder = async (orgId, data) => {
+  const siteId = readStripeSettingId(data.siteId)
+  const eventPostId = readStripeSettingId(data.postId)
+  const requestId = String(data.requestId || '').toLowerCase()
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId))
+    throw new HttpsError('invalid-argument', 'A unique registration request ID is required.')
+  const orderId = createHash('sha256').update(`${orgId}:${siteId}:${eventPostId}:${requestId}`).digest('hex')
+  const refs = eventOrderRefs(orgId, siteId, orderId)
+  const post = assertEventAcceptsRegistration(await refs.siteRef.collection('published_posts').doc(eventPostId).get())
+  const config = await publishedEventRegistrationConfig(refs.siteRef, post)
+  const tickets = readEventTickets(config, data.tickets)
+  const eventUrl = await readEventPageUrl(orgId, siteId, data.eventUrl)
+  const amount = tickets.reduce((sum, ticket) => sum + ticket.unitAmount * ticket.quantity, 0)
+  const stripeConfig = config.mode === 'paid' ? await readOrgStripeConnection(orgId, config.connectionId) : null
+  if (amount > 0 && !stripeConfig.publishableKey)
+    throw new HttpsError('failed-precondition', 'This event can’t take payments yet. Its Stripe account needs a publishable key.')
+  const now = Date.now()
+  const order = {
+    orderId,
+    siteId,
+    eventPostId,
+    eventTitle: String(post.title || post.name || 'Event').slice(0, 200),
+    eventUrl,
+    mode: config.mode,
+    pricingMode: config.pricingMode || 'single',
+    tickets,
+    quantity: tickets.reduce((sum, ticket) => sum + ticket.quantity, 0),
+    amount,
+    currency: config.currency || 'usd',
+    connectionId: config.connectionId || '',
+    stripeMode: stripeConfig?.mode || '',
+    questions: config.fields,
+    answers: null,
+    attendees: [],
+    status: 'draft',
+    checkoutSessionId: '',
+    // Free registration has no ticket limit, so there is nothing to hold.
+    holdExpiresAt: config.mode === 'paid' ? now + EVENT_HOLD_MS : null,
+    createdAt: now,
+    expiresAt: new Date(now + EVENT_DRAFT_TTL_MS),
+  }
+  const saved = await db.runTransaction(async (transaction) => {
+    const [existing, inventorySnap] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(order))])
+    const previous = existing.data()
+    if (previous) {
+      if (JSON.stringify(previous.tickets.map(ticket => [ticket.id, ticket.quantity])) !== JSON.stringify(tickets.map(ticket => [ticket.id, ticket.quantity])))
+        throw new HttpsError('failed-precondition', 'Your tickets changed. Start again from the event page.')
+      if (previous.status === 'draft')
+        assertEventOrderOpen(previous)
+      return previous
+    }
+    if (eventOrderUsesInventory(order)) {
+      const inventory = readEventInventory(inventorySnap)
+      if (inventory.pricingMode && inventory.pricingMode !== order.pricingMode && (Object.keys(inventory.counts).length || Object.keys(inventory.holds).length))
+        throw new HttpsError('failed-precondition', 'Ticket sales for this event need attention. Contact the organizer.')
+      const full = tickets.find(ticket => eventTicketsTaken(inventory, ticket.id) + ticket.quantity > ticket.maxTickets)
+      if (full) {
+        const left = Math.max(0, full.maxTickets - eventTicketsTaken(inventory, full.id))
+        throw new HttpsError('resource-exhausted', left ? `Only ${left} left for ${full.label}.` : `${full.label} is sold out.`)
+      }
+      writeEventHold(transaction, refs, order, inventory, order.holdExpiresAt)
+    }
+    transaction.set(refs.order, order)
+    return order
+  })
+  return { ...eventOrderView(saved), orderSecret: eventOrderSecret(orgId, siteId, orderId) }
+}
+
+const updateEventOrder = async (refs, change) => db.runTransaction(async (transaction) => {
+  const order = (await transaction.get(refs.order)).data()
+  assertEventOrderOpen(order)
+  const patch = change(order)
+  transaction.set(refs.order, patch, { merge: true })
+  return eventOrderView({ ...order, ...patch })
+})
+
+const saveEventAttendees = async (orgId, data) => {
+  const { refs } = await readEventOrder(orgId, data)
+  return updateEventOrder(refs, (order) => {
+    const questions = eventQuestions(order, 'attendee')
+    if (!questions.length || !Array.isArray(data.attendees) || data.attendees.length !== order.quantity)
+      throw new HttpsError('invalid-argument', 'Enter details for each ticket.')
+    const attendees = data.attendees.map((submitted, index) => {
+      try {
+        return readEventAnswers(questions, submitted)
+      }
+      catch (error) {
+        throw new HttpsError('invalid-argument', `Attendee ${index + 1}: ${error.message}`)
+      }
+    })
+    if (Buffer.byteLength(JSON.stringify(attendees)) > 120000)
+      throw new HttpsError('invalid-argument', 'Attendee answers are too long for a single order.')
+    return { attendees }
+  })
+}
+
+const saveEventContact = async (orgId, data) => {
+  const { refs } = await readEventOrder(orgId, data)
+  return updateEventOrder(refs, order => ({ answers: readEventAnswers(eventQuestions(order, 'order'), data.answers) }))
+}
+
+// Applies what Stripe says about a Checkout Session. Used by the signed webhook and by
+// direct lookups with the account's own key; browser input never reaches it.
+const settleEventOrder = async ({ orgId, refs, connectionId, stripeMode, session, failed = false }) => {
+  const confirmed = await db.runTransaction(async (transaction) => {
+    const [saved, inbox] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inbox)])
+    const order = saved.data()
+    if (!order || inbox.exists || !['draft', 'processing'].includes(order.status) || order.connectionId !== connectionId || order.stripeMode !== stripeMode
+      || !session?.id || order.checkoutSessionId !== session.id)
+      return null
+    const inventory = readEventInventory(await transaction.get(refs.inventory(order)))
+    if (session.payment_status === 'paid') {
+      if (session.amount_total !== order.amount || session.currency !== order.currency) {
+        logger.error('An event payment did not match its order', { orderId: order.orderId })
+        return null
+      }
+      return confirmEventOrder(transaction, refs, order, inventory, 'paid', session.customer_details?.email || '')
+    }
+    if (failed || session.status === 'expired') {
+      closeEventOrder(transaction, refs, order, inventory)
+    }
+    else if (session.status === 'complete' && order.status === 'draft') {
+      // Bank payments can take days to clear; keep the seats until Stripe decides.
+      writeEventHold(transaction, refs, order, inventory, null)
+      transaction.set(refs.order, { status: 'processing', expiresAt: null }, { merge: true })
+    }
+    return null
+  })
+  if (confirmed)
+    await notifyEventRegistration(orgId, confirmed)
+}
+
+const eventStripeClient = async (orgId, order) => {
+  const config = await readOrgStripeConnection(orgId, order.connectionId, order.stripeMode)
+  return { config, stripe: stripeClientFromConfig(config) }
+}
+
+// Stripe failures are the organizer's setup or an outage; never pass their details to a buyer.
+const askStripeForPayment = async (request) => {
+  try {
+    return await request
+  }
+  catch (error) {
+    logger.error('Event checkout could not be prepared', { type: error?.type || 'unknown', code: error?.code || '' })
+    throw new HttpsError('unavailable', 'Payment is not available right now. Please try again.')
+  }
+}
+
+const syncEventOrder = async (orgId, refs, order) => {
+  if (!order.checkoutSessionId || !['draft', 'processing'].includes(order.status))
+    return order
+  try {
+    const { stripe } = await eventStripeClient(orgId, order)
+    const session = await stripe.checkout.sessions.retrieve(order.checkoutSessionId)
+    if (session.status === 'open')
+      return order
+    await settleEventOrder({ orgId, refs, connectionId: order.connectionId, stripeMode: order.stripeMode, session })
+    return (await refs.order.get()).data()
+  }
+  catch {
+    logger.warn('Event order status could not be refreshed from Stripe')
+    return order
+  }
+}
+
+const getEventOrder = async (orgId, data) => {
+  const { refs, order } = await readEventOrder(orgId, data)
+  return eventOrderView(await syncEventOrder(orgId, refs, order))
+}
+
+const startEventPayment = async (orgId, data) => {
+  const { refs, order: saved } = await readEventOrder(orgId, data)
+  const order = await syncEventOrder(orgId, refs, saved)
+  if (['processing', 'confirmed'].includes(order.status))
+    return eventOrderView(order)
+  assertEventOrderOpen(order)
+  if (!order.amount)
+    throw new HttpsError('failed-precondition', 'This registration does not need a payment.')
+  assertEventOrderAnswered(order)
+  const { stripe, config } = await eventStripeClient(orgId, order)
+  if (!config.publishableKey)
+    throw new HttpsError('failed-precondition', 'This event can’t take payments yet. Its Stripe account needs a publishable key.')
+  const confirmationUrl = new URL(order.eventUrl)
+  const eventPath = confirmationUrl.pathname.replace(/\/+$/, '')
+  confirmationUrl.pathname = `${eventPath}/registration/${order.orderId}/confirmation/`
+  const returnUrl = confirmationUrl.href
+  const payment = (current, session) => {
+    if (session.return_url !== returnUrl)
+      throw new HttpsError('failed-precondition', 'This checkout has an outdated return address. Cancel and restart registration from the event page.')
+    return { ...eventOrderView(current), clientSecret: session.client_secret, publishableKey: config.publishableKey, returnUrl }
+  }
+  if (order.checkoutSessionId) {
+    const session = await askStripeForPayment(stripe.checkout.sessions.retrieve(order.checkoutSessionId))
+    if (session.status === 'open')
+      return payment(order, session)
+    await settleEventOrder({ orgId, refs, connectionId: order.connectionId, stripeMode: order.stripeMode, session })
+    return eventOrderView((await refs.order.get()).data())
+  }
+
+  assertEventAcceptsRegistration(await refs.siteRef.collection('published_posts').doc(order.eventPostId).get())
+  const holdExpiresAt = Date.now() + EVENT_CHECKOUT_MS
+  await db.runTransaction(async (transaction) => {
+    const [current, inventory] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(order))])
+    assertEventOrderOpen(current.data())
+    if (current.data().checkoutSessionId)
+      return
+    writeEventHold(transaction, refs, order, readEventInventory(inventory), holdExpiresAt)
+    transaction.set(refs.order, { holdExpiresAt, expiresAt: new Date(Date.now() + EVENT_PAYMENT_TTL_MS) }, { merge: true })
+  })
+  const { email } = eventContact(order)
+  const session = await askStripeForPayment(stripe.checkout.sessions.create({
+    mode: 'payment',
+    ui_mode: 'embedded',
+    line_items: order.tickets.filter(ticket => ticket.unitAmount > 0).map(ticket => ({
+      price_data: {
+        currency: order.currency,
+        unit_amount: ticket.unitAmount,
+        product_data: { name: `${order.eventTitle} — ${ticket.label}`.slice(0, 250) },
+      },
+      quantity: ticket.quantity,
+    })),
+    expires_at: Math.floor(holdExpiresAt / 1000),
+    return_url: returnUrl,
+    ...(email ? { customer_email: email } : {}),
+    client_reference_id: order.orderId,
+    metadata: {
+      paymentPurpose: EVENT_PAYMENT_PURPOSE,
+      paymentConnectionId: order.connectionId,
+      orgId,
+      siteId: order.siteId,
+      eventPostId: order.eventPostId,
+      eventOrderId: order.orderId,
+    },
+  }))
+  const current = await db.runTransaction(async (transaction) => {
+    const [snapshot, inventorySnapshot] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(order))])
+    const latest = snapshot.data()
+    if (eventOrderStatus(latest) !== 'draft' || latest.checkoutSessionId)
+      return latest
+    const inventory = readEventInventory(inventorySnapshot)
+    if (!Object.hasOwn(inventory.holds, order.orderId))
+      return latest
+    // Attach the session and make the hold non-expiring before exposing the client secret.
+    writeEventHold(transaction, refs, latest, inventory, null)
+    transaction.set(refs.order, { checkoutSessionId: session.id, expiresAt: null }, { merge: true })
+    return { ...latest, checkoutSessionId: session.id }
+  })
+  if (current.checkoutSessionId === session.id)
+    return payment(current, session)
+  // Another tab got there first, or the order was cancelled. This session was never shown.
+  await stripe.checkout.sessions.expire(session.id).catch(() => logger.warn('An unused event checkout could not be expired immediately'))
+  assertEventOrderOpen(current)
+  if (!current.checkoutSessionId)
+    throw new HttpsError('failed-precondition', 'This registration expired. Start again from the event page.')
+  return payment(current, await askStripeForPayment(stripe.checkout.sessions.retrieve(current.checkoutSessionId)))
+}
+
+const completeFreeEventOrder = async (orgId, data) => {
+  const { refs, order: saved } = await readEventOrder(orgId, data)
+  if (saved.amount)
+    throw new HttpsError('failed-precondition', 'This registration needs a payment.')
+  if (saved.status === 'confirmed')
+    return eventOrderView(saved)
+  assertEventAcceptsRegistration(await refs.siteRef.collection('published_posts').doc(saved.eventPostId).get())
+  const confirmed = await db.runTransaction(async (transaction) => {
+    const [current, inventory] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(saved))])
+    const order = current.data()
+    if (order.status === 'confirmed')
+      return null
+    assertEventOrderOpen(order)
+    assertEventOrderAnswered(order)
+    return confirmEventOrder(transaction, refs, order, readEventInventory(inventory), 'not_required')
+  })
+  if (confirmed)
+    await notifyEventRegistration(orgId, confirmed)
+  return eventOrderView({ ...saved, status: 'confirmed' })
+}
+
+const cancelEventOrder = async (orgId, data) => {
+  const { refs, order: saved } = await readEventOrder(orgId, data)
+  if (saved.status === 'draft' && saved.checkoutSessionId) {
+    const { stripe } = await eventStripeClient(orgId, saved)
+    // Stripe refuses once the buyer has paid; the sync below then reports the real status.
+    await stripe.checkout.sessions.expire(saved.checkoutSessionId).catch(() => logger.warn('An event checkout could not be cancelled'))
+  }
+  const order = await syncEventOrder(orgId, refs, saved)
+  if (order.status !== 'draft')
+    return eventOrderView(order)
+  return db.runTransaction(async (transaction) => {
+    const [snapshot, inventory] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(order))])
+    const current = snapshot.data()
+    if (current.status !== 'draft')
+      return eventOrderView(current)
+    if (current.checkoutSessionId)
+      throw new HttpsError('unavailable', 'This checkout could not be cancelled. Try again.')
+    closeEventOrder(transaction, refs, current, readEventInventory(inventory))
+    return eventOrderView({ ...current, status: 'expired' })
+  })
+}
+
+const EVENT_ORDER_OPERATIONS = {
+  create: createEventOrder,
+  read: getEventOrder,
+  saveAttendees: saveEventAttendees,
+  saveContact: saveEventContact,
+  startPayment: startEventPayment,
+  complete: completeFreeEventOrder,
+  cancel: cancelEventOrder,
+}
+
+const handleEventOrderRequest = async (orgIdValue, data) => {
+  const orgId = readStripeSettingId(orgIdValue)
+  const operation = String(data?.operation || '')
+  if (!Object.hasOwn(EVENT_ORDER_OPERATIONS, operation))
+    throw new HttpsError('invalid-argument', 'Unknown registration operation.')
+  return EVENT_ORDER_OPERATIONS[operation](orgId, data)
+}
+
+const finishEventRegistration = async ({ orgId, connectionId, stripeMode, event, object, metadata }) => {
+  const { siteId, eventOrderId } = metadata
+  if (!validStripeSettingId(siteId) || !/^[a-f0-9]{64}$/.test(eventOrderId || '') || object.client_reference_id !== eventOrderId || object.mode !== 'payment'
     || !['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired', 'checkout.session.async_payment_failed'].includes(event.type))
     return
-  const expired = ['checkout.session.expired', 'checkout.session.async_payment_failed'].includes(event.type)
-  if (!expired && object.payment_status !== 'paid')
-    return
-  const { attempt, inbox } = eventIntakeRefs(orgId, siteId, eventRegistrationId)
-  const inserted = await db.runTransaction(async (transaction) => {
-    const [saved, existing] = await Promise.all([transaction.get(attempt), transaction.get(inbox)])
-    const data = saved.data()
-    if (existing.exists || !data || data.status !== 'pending' || data.siteId !== siteId
-      || data.connectionId !== connectionId || data.eventPostId !== eventPostId
-      || (data.checkoutSessionId && data.checkoutSessionId !== object.id))
-      return null
-    if (expired) {
-      transaction.set(attempt, { status: 'expired', fields: [], email: '', name: '' }, { merge: true })
-      return null
-    }
-    if (object.amount_total !== data.amount || object.currency !== data.currency)
-      return null
-    transaction.set(inbox, confirmedEventRegistration(data, 'paid'))
-    transaction.set(attempt, { status: 'confirmed', checkoutSessionId: object.id, fields: [], email: '', name: '' }, { merge: true })
-    return data
+  await settleEventOrder({
+    orgId,
+    refs: eventOrderRefs(orgId, siteId, eventOrderId),
+    connectionId,
+    stripeMode,
+    session: object,
+    failed: event.type === 'checkout.session.async_payment_failed',
   })
-  if (inserted)
-    await notifyEventRegistration(orgId, inserted)
 }
 
 const deriveFileNameFromUrl = (url, fallback = 'site-logo') => {
@@ -8516,7 +8945,7 @@ exports.restrictedContentCreateStripeLink = onCall({ timeoutSeconds: 180 }, asyn
     throw new HttpsError('failed-precondition', 'Selected priceId is not active or not configured for this rule.')
 
   // Reserve the binding before creating any account-scoped customer or checkout.
-  await lockRestrictedStripeConnection(orgId, siteId, stripeConfig.connectionId)
+  await lockRestrictedStripeConnection(orgId, siteId, stripeConfig)
 
   let customerId = String(audienceUser.billingStripeCustomerId || '').trim()
   if (!customerId) {
@@ -8673,22 +9102,29 @@ exports.restrictedContentStripeWebhook = onRequest(async (req, res) => {
   }
 
   try {
-    const stripeConfig = connectionId
-      ? await readOrgStripeConnection(routeOrgId, connectionId)
-      : await readLegacyStripeConfig(getRestrictedSiteRefs(routeOrgId, routeSiteId).privateStripeRef)
-    const stripeSecretKey = String(stripeConfig.secretKey || '').trim()
-    const webhookSecret = String(stripeConfig.webhookSecret || '').trim()
-    if (!stripeSecretKey || !webhookSecret) {
+    // Live and sandbox endpoints share this URL; the signing secret tells them apart.
+    const configs = (connectionId
+      ? (await readOrgStripeConnectionModes(routeOrgId, connectionId)).configs
+      : [await readLegacyStripeConfig(getRestrictedSiteRefs(routeOrgId, routeSiteId).privateStripeRef)])
+      .filter(config => String(config.secretKey || '').trim() && String(config.webhookSecret || '').trim())
+    if (!configs.length) {
       res.status(412).send('Stripe webhook is not configured for this site.')
       return
     }
 
-    const stripe = stripeClientFromConfig(stripeConfig)
+    let stripeConfig
+    let stripe
     let event
-    try {
-      event = stripe.webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], webhookSecret)
+    for (const config of configs) {
+      try {
+        stripe = stripeClientFromConfig(config)
+        event = stripe.webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], String(config.webhookSecret).trim())
+        stripeConfig = config
+        break
+      }
+      catch {}
     }
-    catch (error) {
+    if (!stripeConfig) {
       logger.warn('restrictedContentStripeWebhook signature verification failed')
       res.status(400).send('Invalid Stripe webhook signature.')
       return
@@ -8709,7 +9145,7 @@ exports.restrictedContentStripeWebhook = onRequest(async (req, res) => {
     }
     if (metadata.paymentPurpose === EVENT_PAYMENT_PURPOSE) {
       if (connectionId)
-        await finishEventRegistration({ orgId: routeOrgId, connectionId, event, object, metadata })
+        await finishEventRegistration({ orgId: routeOrgId, connectionId, stripeMode: stripeConfig.mode, event, object, metadata })
       res.status(200).json({ received: true })
       return
     }
@@ -8723,10 +9159,10 @@ exports.restrictedContentStripeWebhook = onRequest(async (req, res) => {
     }
     const matchesBinding = await db.runTransaction(async (transaction) => {
       const binding = (await transaction.get(bindingRef)).data() || {}
-      if ((binding.connectionId || '') !== connectionId)
+      if ((binding.connectionId || '') !== connectionId || (connectionId && binding.lockedAt && binding.mode !== stripeConfig.mode))
         return false
       if (!binding.lockedAt && metadata.audienceUserId && metadata.ruleId)
-        transaction.set(bindingRef, { lockedAt: Date.now() }, { merge: true })
+        transaction.set(bindingRef, { lockedAt: Date.now(), ...(connectionId ? { mode: stripeConfig.mode } : {}) }, { merge: true })
       return true
     })
     if (!matchesBinding) {

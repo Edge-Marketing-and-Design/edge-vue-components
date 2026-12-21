@@ -269,7 +269,9 @@ behind):
 2. `cms_upload_media`, up to 10 `sources` per call as `{ url }` (the original
    URL), `siteId` set, `tags` from the image field's `tags` option or one or
    two content tags (the page or section); `waitSeconds` is at most 60.
-   Only JPEG, PNG, GIF and WebP are accepted: PDFs and other downloads stay
+   JPEG, PNG, GIF, WebP and PDF are accepted (800 new uploads per
+   organization per day). Upload each PDF the pages link to the same way and
+   point the link at its Hub `url`; other downloads (Word, Excel, ZIP) stay
    where they are, and the report lists each one, since they break when the
    old host goes away. SVG: render to PNG first
    (headless Chrome, transparent background) and upload as a local file. A

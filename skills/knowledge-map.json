@@ -240,7 +240,7 @@
         "edge/composables/useMediaImageReadiness.js"
       ],
       "documents": [
-        { "path": "edge/functions/agentGuide/cms-agent-guide.md", "section": "Add images", "says": "How agents upload and reference images (cms_upload_media, variants, ready status)" },
+        { "path": "edge/functions/agentGuide/cms-agent-guide.md", "section": "Add images and PDFs", "says": "How agents upload and reference images and PDFs (cms_upload_media, kinds, limits, variants, ready status)" },
         { "path": "edge/skills/edge-block-package/reference/block-updates.md", "section": "Media", "says": "How design changes to images are applied" },
         { "path": "edge/skills/edge-design-to-site/SKILL.md", "section": "Images", "says": "Images come from the Hub's media; the upload flow" }
       ]
@@ -264,22 +264,25 @@
       "code": [
         "edge/components/cms/postEditorPanels.vue",
         "edge/components/cms/eventRegistrationFields.vue",
-        "edge/components/cms/eventRegistrationPreview.vue",
+        "edge/components/organizationPayments.vue",
         "edge/components/cms/postEventSettings.vue",
         "edge/lib/cmsEventRegistration.mjs",
-        "edge/lib/cmsEventFormMarkup.mjs",
+        "edge/lib/cmsEventRegistrationHelper.mjs",
+        { "path": "edge/components/cms/blockEditor.vue", "diffPattern": "data-cms-registration" },
         { "path": "edge/components/cms/block.vue", "diffPattern": "eventRegistrationForm|useForEventRegistration|compileEventRegistrationForm" },
         { "path": "edge/components/cms/page.vue", "diffPattern": "eventRegistrationForm|event-registration-detail" },
         "edge/lib/cmsInbox.mjs",
-        { "path": "edge/components/cms/site.vue", "diffPattern": "INBOX_ACTIONS|submissionBucket|inboxBuckets" },
-        { "path": "functions/cms.js", "diffPattern": "[Ee]ventRegistration|EVENT_PAYMENT_PURPOSE|CMS_EVENT_REGISTRATION_INTAKE_KEY" },
-        { "path": "edge/functions/cms.js", "diffPattern": "[Ee]ventRegistration|EVENT_PAYMENT_PURPOSE|CMS_EVENT_REGISTRATION_INTAKE_KEY" }
+        { "path": "edge/components/cms/site.vue", "diffPattern": "INBOX_ACTIONS|submissionBucket|inboxBuckets|selectedSubmission.*(attendees|quantity|ticketLabel)" },
+        { "path": "functions/cms.js", "diffPattern": "[Ee]ventRegistration|[Ee]ventOrder|[Ss]tripeConnection|stripeMode|EVENT_PAYMENT_PURPOSE|CMS_EVENT_REGISTRATION_INTAKE_KEY" },
+        { "path": "edge/functions/cms.js", "diffPattern": "[Ee]ventRegistration|[Ee]ventOrder|[Ss]tripeConnection|stripeMode|EVENT_PAYMENT_PURPOSE|CMS_EVENT_REGISTRATION_INTAKE_KEY" }
       ],
       "documents": [
-        { "path": "edge/docs/data-contracts/cms-posts/README.md", "section": "Event registration", "says": "Canonical published registration settings and how existing external URLs behave" },
+        { "path": "edge/docs/data-contracts/cms-posts/README.md", "section": "Event registration", "says": "Registration requires fields saved on the canonical event; detail blocks are not a source" },
+        { "path": "edge/skills/edge-block-package/reference/posts-contract.md", "says": "Configure registration questions per event rather than on a detail block" },
         { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Contact form history and recipient routing", "says": "Inbox source IDs and the confirmed registration action" },
         { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "3. Post-launch (the live domain)", "says": "Registration fulfillment verification and the difference from ordinary form tests" },
-        { "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" }
+        { "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" },
+        { "path": "docs/handoffs/event-registration-helper.md", "says": "Author-designed HTML hooks and renderer mount contract" }
       ]
     },
     {
@@ -312,7 +315,8 @@
         { "path": "edge/skills/edge-site-setup/site-standards.json", "says": "The settings and menus every site is set up with" },
         { "path": "edge/skills/edge-site-setup/SKILL.md", "section": "2. Build without stopping", "says": "Which site.settings fields setup fills (logos, icons, splash screen, contact, social, tracking, sitemaps) and from which answers" },
         { "path": "edge/skills/edge-site-launch/launch-standards.json", "says": "The launch steps and checks" },
-        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "Internal-to-client review handoff", "says": "Where the Hub site menu surfaces review and archive" }
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "Internal-to-client review handoff", "says": "Where the Hub site menu surfaces review and archive" },
+        { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "3. Post-launch (the live domain)", "says": "How to verify ticket quantities, expiry and attendee groups in the Inbox" }
       ]
     },
     {
@@ -322,6 +326,7 @@
         "edge/components/cms/typedPosts.vue",
         { "path": "edge/components/cms/block.vue", "diffPattern": "customPost|contentEditorAdapter|preview-edit-control|draftPostPreview" },
         "edge/lib/cmsPostEntryPreview.js",
+        "edge/lib/cmsPostPageEditor.mjs",
         "edge/lib/cmsPostEntryDetails.mjs",
         "edge/lib/cmsPostSectionEntries.mjs",
         "edge/lib/cmsDraftPostPreview.js",
@@ -329,9 +334,9 @@
         "functions/helpers/cmsPostTypes.mjs",
         { "path": "functions/cms.js", "diffPattern": "useForCustomPost|previous: draftData" },
         "edge/components/cms/postTypeSettings.vue",
-        { "path": "edge/components/cms/menu.vue", "diffPattern": "edge-cms-post-type-settings" },
-        { "path": "edge/components/cms/page.vue", "diffPattern": "templateTypeIncludesPost|edge-cms-post-type-settings|draftPostPreview" },
-        { "path": "edge/components/cms/site.vue", "diffPattern": "customPostTypes|menuTitle|titles\\.get|titles\\.set|titles\\.has|draftPostPreview" },
+        { "path": "edge/components/cms/menu.vue", "diffPattern": "edge-cms-post-type-settings|preparePostTypePageForEditor" },
+        { "path": "edge/components/cms/page.vue", "diffPattern": "templateTypeIncludesPost|edge-cms-post-type-settings|draftPostPreview|preparePostTypePageForEditor" },
+        { "path": "edge/components/cms/site.vue", "diffPattern": "customPostTypes|menuTitle|titles\\.get|titles\\.set|titles\\.has|draftPostPreview|preparePostTypePageForEditor" },
         "edge/components/cms/postEventFields.vue",
         "edge/components/cms/postPublishing.vue",
         "edge/components/cms/postValueField.vue",
@@ -505,6 +510,38 @@
       "documents": [
         { "path": "edge/skills/edge-site-export/SKILL.md", "section": "2. Export", "says": "How the export finds pages (menus), posts (type indexes at their post page paths) and everything else (sitemap, links)" },
         { "path": "edge/skills/edge-site-export/SKILL.md", "section": "3. Work through the report", "says": "Every warning code export-site.mjs writes and what to do about it" }
+      ]
+    },
+    {
+      "id": "embedded-article-blocks",
+      "name": "Static CMS blocks embedded in rich text",
+      "code": [
+        "edge/components/shad/html.vue",
+        "edge/components/cms/embeddedBlockEditor.vue",
+        "edge/lib/cmsEmbeddedBlocks.mjs",
+        "edge/lib/cmsEmbeddedBlockNode.mjs"
+      ],
+      "documents": [
+        {
+          "path": "edge/docs/data-contracts/cms-blocks/README.md",
+          "section": "Embedded article blocks",
+          "says": "Snapshot serialization, static limits, sanitization, editing and public HTML behavior"
+        },
+        {
+          "path": "edge/docs/data-contracts/cms-posts/README.md",
+          "section": "Embedded blocks in article fields",
+          "says": "Richtext field values remain strings; no custom-post layout conversion"
+        },
+        {
+          "path": "edge/skills/edge-block-package/reference/template-v2-contract.md",
+          "section": "Embedded article blocks",
+          "says": "How authors place static library instances inside existing richtext fields"
+        },
+        {
+          "path": "edge/skills/edge-block-package/reference/posts-contract.md",
+          "section": "Tables inside a richtext article",
+          "says": "Agent migration uses shared snapshots and values-only field updates after deployment"
+        }
       ]
     }
   ]

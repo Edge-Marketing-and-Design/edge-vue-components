@@ -6,10 +6,10 @@ const loadBlockEditorModel = () => {
   const source = readFileSync(new URL('../composables/useCmsBlockEditorModel.js', import.meta.url), 'utf8')
     .replaceAll('export const ', 'const ')
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}; return { orderCmsBlockEditorMeta, buildCmsBlockEditorDraftValues };`)()
+  return new Function(`${source}; return { orderCmsBlockEditorMeta, buildCmsBlockEditorDraftValues, unwrapPreparedPostTemplate };`)()
 }
 
-const { orderCmsBlockEditorMeta, buildCmsBlockEditorDraftValues } = loadBlockEditorModel()
+const { orderCmsBlockEditorMeta, buildCmsBlockEditorDraftValues, unwrapPreparedPostTemplate } = loadBlockEditorModel()
 
 test('legacy block controls only include fields referenced by the current template', () => {
   const meta = {
@@ -57,4 +57,20 @@ test('removed legacy tags and v2 inputs keep their saved instance values', () =>
     legacyDefault: 'Legacy default',
     removedImage: 'https://example.com/entered-image.jpg',
   })
+})
+
+test('a custom post entry orders fields as the block template does, not by schema key order', async () => {
+  const { preparePostTypePage } = await import('../lib/cmsPostTypes.js')
+  const template = '<div>{{ richtext(body) }}<h2>{{ songTitle }}</h2>{{{#if {"cond":"item.button1Text"} }}}<a href="{{ button1Url }}">{{ button1Text }}</a>{{{/if}}}<img src="{{ item.featuredImage }}"></div>'
+  // Stored schema keys in a different order from the template.
+  const schema = { button1Text: { type: 'text' }, songTitle: { type: 'text' }, button1Url: { type: 'text' }, body: { type: 'richtext' } }
+  const page = { post: true, postType: { enabled: true }, postContent: [{ id: 'article', useForCustomPost: true, templateVersion: 2, template, schema, dataSources: {}, values: {} }] }
+  const prepared = preparePostTypePage(page, 'stories').postContent[0].template
+  assert.match(prepared, /post\.songTitle/)
+  const unwrapped = unwrapPreparedPostTemplate(prepared)
+  assert.doesNotMatch(unwrapped, /post\./)
+  assert.match(unwrapped, /item\.featuredImage/, 'block-level item references are kept')
+  assert.equal(unwrapPreparedPostTemplate(template), template, 'an ordinary block template is unchanged')
+  const order = [...unwrapped.matchAll(/\{\{\s*(?:richtext\()?(\w+)/g)].map(match => match[1]).filter(name => name in schema)
+  assert.deepEqual([...new Set(order)], ['body', 'songTitle', 'button1Url', 'button1Text'])
 })

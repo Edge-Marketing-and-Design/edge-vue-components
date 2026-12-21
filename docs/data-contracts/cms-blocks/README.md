@@ -2,7 +2,7 @@
 
 Status: in use in every Hub, for every block the CMS places on a page or post.
 
-Last verified: 2026-12-10, template conditions and block validation checked after retirement of theme type roles
+Last verified: 2026-12-21, embedded article block round trips, snapshot limits, sanitization, and event registration HTML hooks and authoring example
 
 This contract covers library blocks, the block instances placed on pages and
 posts, draft revisions, releases, propagation and the shared validation rules.
@@ -140,6 +140,41 @@ the media record/file, change a paired alt-text field or change another image
 field. The action is visible without hovering over the preview. Empty image
 fields always show Select Image (including immediately after clearing); hover
 overlays are used only when an existing image is present.
+
+### Embedded article blocks
+
+Article-enabled rich-text inputs expose Insert or edit CMS block. The stored
+field remains a richtext HTML string. Each embedded instance is an atomic
+`div[data-cms-embedded-block="1"]` containing sanitized rendered HTML, with
+`data-cms-block` holding a URI-encoded JSON `{ version: 1, block }` snapshot.
+The snapshot includes its static Template v2 definition, schema and values;
+array fields remain editable through the normal CMS block field editor.
+The embedded inspector supplies its saved schema and values through the shared
+content editor adapter, with its saved definition as the preview; reopening an
+embed does not substitute the latest library definition.
+
+The public renderer displays the saved HTML through richtext(), without
+fetching the library or interpreting the snapshot. Library releases do not
+update embedded copies. Select an embedded block and use the named toolbar
+button to edit its copy; drag, cut/paste, undo and removal use normal editor
+node behavior. Applying or canceling the block modal is detached from saving
+the article/post. All rich-text editors register the atom to preserve saved
+embeds even when insertion tools are disabled.
+
+Only static, non-synced blocks without data sources, Vue overrides, scripts,
+forms, external players or nested embeds are accepted. Snapshot limit: 128 KB;
+article insertion limit: 50 embeds and 750 KB of saved HTML. DOMPurify sanitizes
+visible output, removing scripts, inline styles, event handlers and active
+content. Malformed snapshot data preserves sanitized visible HTML and reports
+an error when an editor tries to open it. A stale modal cannot overwrite
+article changes made after it opened. No post-schema or public renderer changes
+are required. Deploy the supporting Hub editor before migrating stored posts;
+older editors do not preserve the atom.
+
+Owners: `edge/components/shad/html.vue`, `edge/components/cms/blockInput.vue`,
+`embeddedBlockEditor.vue`, `edge/lib/cmsEmbeddedBlocks.mjs` and
+`cmsEmbeddedBlockNode.mjs`. Tests include snapshot validation and actual
+Tiptap load/save/source/undo round trips with multiple table instances.
 
 ### Input types
 
@@ -321,6 +356,45 @@ limits, cache/event behavior and verification steps are in
 [interactive collections](../../../skills/edge-block-package/reference/interactive-collections.md).
 The existing grammar's condition rule remains verified with engine 26.11.1.
 
+### Event registration helper
+
+Use an ordinary Template v2 block with `type: ["Post"]` on an event-enabled
+post type's Detail layout (`area: "post"` in `page.placeBlock`). Keep
+`isOverrideBlock` and `useForCustomPost` off. The name and styles are up to
+the site; there is no built-in picker item. Configure questions, prices,
+capacities, Stripe, and the registration method in the event's Hub editor
+(see the posts contract). Do not create block schema fields for those values.
+
+```html
+<section data-cms-registration>
+  <h2>Register for this event</h2>
+  <p data-cms-registration-preview>Editor preview · Sample ticket</p>
+  <form data-cms-registration-form hidden>
+    <div data-cms-registration-tickets></div>
+    <template data-cms-registration-ticket>
+      <label>
+        <span data-cms-registration-label></span>
+        <span data-cms-registration-price></span>
+        <input data-cms-registration-quantity type="number" min="0" step="1" disabled>
+      </label>
+    </template>
+    <p>Total: <strong data-cms-registration-total></strong></p>
+    <p data-cms-registration-message role="status"></p>
+    <button data-cms-registration-submit type="submit" disabled>Register</button>
+  </form>
+  <a data-cms-registration-external hidden>Register on the event website</a>
+</section>
+```
+
+Keep the form and external link hidden before hydration and the controls
+disabled as shown. The renderer repeats the ticket template and fills the
+label, price, total and status as plain text. The optional preview is inert
+and the optional external link is populated from the event's external mode.
+Do not nest this in a contact form, add `data-cms-form` or `cms-form`, or
+write an inline payment or API script. The renderer handles order creation
+and the steps under the event URL. The CMS preview cannot register anyone;
+verify real behavior on a published renderer that supports the helper.
+
 ### Block instance
 
 Rows reference instances by `id` in `structure`/`postStructure`:
@@ -464,10 +538,11 @@ byte-identical; the definition and metadata split lives in
 Opening a single-line template in the Block Editor formats only its editor
 display. CMS tokens are masked while HTML is indented, then restored exactly;
 non-whitespace changes are rejected. Existing multiline source is left alone.
-This uses the installed Monaco public `editor.createWebWorker` API with the
-HTML worker module and language createData. It initializes the HTML service
-with `getProxy()` before `withSyncedResources()`, matching the bundled HTML
-WorkerManager. It does not import a version-specific internal worker path.
+This uses Monaco's language-worker factory (`createWebWorker` from
+`monaco-editor/esm/vs/common/workers.js`), the one Monaco's own HTML
+WorkerManager uses: it starts the HTML worker with the language createData.
+The public `editor.createWebWorker` in the installed Monaco takes a Worker and
+ignores `moduleId`/`createData`, so it cannot format HTML.
 
 Opening a block does not change saved content, preview source, or dirty state.
 A real edit emits the formatted markup; undoing back to the formatted baseline

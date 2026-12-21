@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
-import { renderTemplateAsync } from '@edgedev/template-engine'
-import { eventFormPreviewSelection, eventFormSource, eventRegistrationDefaults, eventRegistrationProblem } from '../lib/cmsEventRegistration.mjs'
-import { registrationControlFields } from '../lib/cmsEventFormMarkup.mjs'
+import { eventRegistrationDefaults, eventRegistrationProblem, registrationFieldProblem, registrationStarterFields, ticketAmountMinor } from '../lib/cmsEventRegistration.mjs'
 import { postEntryDetailsIssues } from '../lib/cmsPostEntryDetails.mjs'
 import { friendlyInboxLabel, groupInbox, inboxSource, selectInboxFolder, summarizeInboxSubmission } from '../lib/cmsInbox.mjs'
 
@@ -44,46 +42,66 @@ test('legacy external links remain valid and paid publish checks require a price
   const post = { type: 'event', eventRegistration: { mode: 'paid', fields, connectionId: 'default' } }
   assert.match(eventRegistrationProblem(post), /price/)
   post.eventRegistration.priceId = 'price_ticket'
+  assert.match(eventRegistrationProblem(post), /price/)
+  post.eventRegistration.amount = '25.00'
+  assert.match(eventRegistrationProblem(post), /ticket limit/)
+  post.eventRegistration.maxTickets = 100
   assert.equal(eventRegistrationProblem(post), '')
   assert.match(eventRegistrationProblem({ ...post, restrictionRuleId: 'members-only' }), /restricted/)
   post.eventRegistration.fields.push(fields[0])
   assert.match(eventRegistrationProblem(post), /unique/)
 })
 
-test('typed events validate against the explicitly designated published form', async () => {
-  const post = { postTypeId: 'events', event: {}, eventRegistration: { mode: 'free' } }
-  const ordinary = { templateVersion: 2, template: '<form class="cms-form"><input type="email" name="Email address"><button type="submit">Send</button></form>' }
-  const block = { ...ordinary, eventRegistrationForm: { version: 1, source: eventFormSource(ordinary), fields: [{ id: 'email-address', name: 'Email address', label: 'Email address', type: 'email', required: true }] } }
-  const page = { postContent: [ordinary, block] }
-  assert.match(eventRegistrationProblem(post), /Publish a detail layout/)
-  assert.match(eventRegistrationProblem(post, { postContent: [ordinary] }), /Publish a detail layout/)
-  assert.equal(eventRegistrationProblem(post, page), '')
-  const html = await renderTemplateAsync(block.template, block.values, {}, { templateVersion: 2, schema: block.schema })
-  assert.match(html, /type="email" name="Email address"/)
-  assert.match(eventRegistrationProblem(post, { postContent: [block, block] }), /only one/)
-  assert.equal(eventRegistrationProblem(post, { content: [block] }), eventRegistrationProblem(post))
-
-  const legacyFields = [{ id: 'legacy', type: 'text', label: 'Old field' }]
-  post.eventRegistration.fields = legacyFields
+test('single price is the default and tiered pricing validates distinct named limits', () => {
+  assert.equal(eventRegistrationDefaults(null).pricingMode, 'single')
+  const tier = { id: 'student', label: 'Student', amount: '15.50', maxTickets: 10 }
+  const post = { type: 'event', eventRegistration: { mode: 'paid', connectionId: 'one', pricingMode: 'tiered', fields: registrationStarterFields(), tiers: [tier] } }
   assert.equal(eventRegistrationProblem(post), '')
-  assert.match(eventRegistrationProblem(post, { postContent: [{ ...block, values: { email: 'changed' } }] }), /form changed/)
-  block.eventRegistrationForm.fields = []
-  assert.match(eventRegistrationProblem(post, page), /1–20/)
-  assert.deepEqual(post.eventRegistration.fields, legacyFields)
+  post.eventRegistration.tiers.push({ ...tier, id: 'general' })
+  assert.match(eventRegistrationProblem(post), /unique name/)
+  post.eventRegistration.tiers[1].label = 'General'
+  post.eventRegistration.tiers[1].maxTickets = 0
+  assert.match(eventRegistrationProblem(post), /limit/)
+  Object.assign(post.eventRegistration.tiers[1], { amount: '0', maxTickets: 5 })
+  assert.equal(eventRegistrationProblem(post), '', 'a free tier is allowed')
+  for (const amount of ['', '0.25']) {
+    post.eventRegistration.tiers[1].amount = amount
+    assert.match(eventRegistrationProblem(post), /0 for a free tier/)
+  }
+  Object.assign(post.eventRegistration, { pricingMode: 'single', amount: '0', maxTickets: 5 })
+  assert.match(eventRegistrationProblem(post), /price per ticket/)
 })
 
-test('standard form control names map to stable intake IDs and hidden honeypots are ignored', () => {
-  const control = (attrs, props = {}) => ({
-    tagName: 'INPUT',
-    getAttribute: key => attrs[key] ?? null,
-    matches: () => false,
-    closest: () => null,
-    ...props,
-  })
-  const email = control({ name: 'Email Address', type: 'email', 'data-cms-required': 'true' })
-  const honey = control({ name: 'company' }, { closest: () => ({}) })
-  assert.deepEqual(registrationControlFields([honey, email]), [{ id: 'email-address', name: 'Email Address', label: 'Email Address', type: 'email', required: true, options: [] }])
-  assert.throws(() => registrationControlFields([email, control({ name: 'email_address'.replace('_', '-') })]), /unique/)
+test('event ticket amounts convert exactly without accepting malformed prices or currencies', () => {
+  assert.equal(ticketAmountMinor('19.99', 'usd'), 1999)
+  assert.equal(ticketAmountMinor('25', 'cad'), 2500)
+  assert.equal(ticketAmountMinor('.30', 'gbp'), 30)
+  for (const amount of ['', '0', '0.49', '-1', '2.999', '1e2', '100000', '$25']) {
+    assert.equal(ticketAmountMinor(amount, 'usd'), null)
+  }
+  assert.equal(ticketAmountMinor('25', 'xyz'), null)
+})
+
+test('events sharing a post type can require different questions', () => {
+  const event = { postTypeId: 'events', event: {} }
+  const dinner = { ...event, eventRegistration: { mode: 'free', fields: registrationStarterFields() } }
+  const workshop = { ...event, eventRegistration: { mode: 'free', fields: registrationStarterFields() } }
+  dinner.eventRegistration.fields.push({ id: 'meal', label: 'Meal preference', type: 'select', options: ['Vegetarian', 'Other'] })
+  assert.equal(eventRegistrationProblem(dinner), '')
+  assert.equal(eventRegistrationProblem(workshop), '')
+  assert.equal(workshop.eventRegistration.fields[0].scope, 'order')
+  assert.deepEqual(workshop.eventRegistration.fields.map(field => field.id), ['name', 'email'])
+  assert.match(eventRegistrationProblem({ ...event, eventRegistration: { mode: 'free' } }), /Add 1–20 fields/)
+})
+
+test('dropdown fields require usable unique choices and starter fields are independent', () => {
+  const select = { type: 'select', label: 'Session', options: ['Morning', 'Afternoon'] }
+  assert.equal(registrationFieldProblem(select), '')
+  assert.match(registrationFieldProblem({ ...select, options: [] }), /unique choices/)
+  assert.match(registrationFieldProblem({ ...select, options: ['Morning', ' Morning '] }), /unique choices/)
+  assert.notEqual(registrationStarterFields()[0], registrationStarterFields()[0])
+  assert.equal(registrationFieldProblem({ ...select, scope: 'attendee' }), '')
+  assert.match(registrationFieldProblem({ ...select, scope: 'unknown' }), /per order or per attendee/)
 })
 
 test('inbox prettifies route-like names and picks useful answers without leaking route metadata', () => {
@@ -108,18 +126,7 @@ test('inbox prettifies route-like names and picks useful answers without leaking
   assert.equal(summarizeInboxSubmission([{ key: 'email', value: 'other@example.com' }]).sender, 'other@example.com')
 })
 
-test('registration preview selects only the marked form and distinguishes missing and unpublished layouts', () => {
-  const ordinary = { id: 'contact', template: '<form></form>' }
-  const form = { id: 'signup', template: '<form><input name="email"></form>' }
-  form.eventRegistrationForm = { version: 1, source: eventFormSource(form), fields: [] }
-  assert.match(eventFormPreviewSelection([ordinary], []).problem, /No form/)
-  assert.match(eventFormPreviewSelection([form, form], []).problem, /only one/)
-  assert.equal(eventFormPreviewSelection([ordinary, form], []).unpublished, true)
-  assert.deepEqual(eventFormPreviewSelection([ordinary, form], [form]), { block: form, count: 1, problem: '', unpublished: false })
-  assert.match(eventFormPreviewSelection([{ ...form, values: { label: 'changed' } }], [form]).problem, /has changed/)
-})
-
-for (const component of ['postEditorPanels', 'postEventFields', 'postEventSettings', 'eventRegistrationFields', 'eventRegistrationPreview', 'posts', 'typedPosts', 'site']) {
+for (const component of ['postEditorPanels', 'postEventFields', 'postEventSettings', 'eventRegistrationFields', 'posts', 'typedPosts', 'site']) {
   test(`${component} compiles with the registration and inbox controls`, () => {
     const filename = new URL(`../components/cms/${component}.vue`, import.meta.url)
     const { descriptor, errors } = parse(readFileSync(filename, 'utf8'), { filename: filename.pathname })

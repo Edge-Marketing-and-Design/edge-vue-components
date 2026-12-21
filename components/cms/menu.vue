@@ -1,5 +1,6 @@
 <script setup lang="js">
 import { preparePostTypePage } from '../../lib/cmsPostTypes'
+import { preparePostTypePageForEditor } from '../../lib/cmsPostPageEditor.mjs'
 import { useVModel } from '@vueuse/core'
 import { Download, ExternalLink, File, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FilePlus2, FileUp, FileWarning, FileX, Folder, FolderMinus, FolderOpen, FolderPen, FolderPlus, History, Link, Loader2 } from 'lucide-vue-next'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -329,7 +330,11 @@ const openPageVersions = (pageId) => {
 
 const isPublishedPageDiff = (pageId) => {
   const publishedPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/published`]?.[pageId]
-  const draftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
+  // Publishing stores the prepared post-type page; compare the draft in the same form.
+  const rawDraftPage = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites/${props.site}/pages`]?.[pageId]
+  const { draft: draftPage, invalid } = preparePostTypePageForEditor(rawDraftPage, pageId)
+  if (invalid)
+    return true
   if (!publishedPage && draftPage) {
     return true
   }

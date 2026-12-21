@@ -10,7 +10,16 @@ const edgeFirebase = inject('edgeFirebase')
 const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || ''
 const region = import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION || 'us-west1'
 const emulatorPort = import.meta.env.VITE_FIREBASE_EMULATOR_FUNCTIONS || ''
-const form = reactive({ id: '', newId: '', label: '', secretKey: '', webhookSecret: '', makeDefault: false })
+const emptyForm = () => ({
+  id: '',
+  newId: '',
+  label: '',
+  sandbox: false,
+  live: { publishableKey: '', secretKey: '', webhookSecret: '' },
+  test: { publishableKey: '', secretKey: '', webhookSecret: '' },
+  makeDefault: false,
+})
+const form = reactive(emptyForm())
 const connections = ref([])
 const defaultAccount = computed(() => connections.value.find(connection => connection.isDefault))
 const loading = ref(true)
@@ -19,6 +28,21 @@ const open = ref(false)
 const listError = ref('')
 const formError = ref('')
 const copied = ref(false)
+const editing = computed(() => connections.value.find(connection => connection.id === form.id))
+const keyGroups = computed(() => {
+  const groups = [
+    { mode: 'live', title: 'Live', accountId: editing.value?.liveAccountId || '' },
+    { mode: 'test', title: 'Sandbox', accountId: editing.value?.sandboxAccountId || '' },
+  ]
+  return form.sandbox ? groups.reverse() : groups
+})
+const canSave = computed(() => {
+  const values = group => Object.values(form[group.mode]).map(value => value.trim())
+  const ready = group => group.accountId ? Boolean(form[group.mode].publishableKey.trim()) : values(group).every(Boolean)
+  const untouched = group => !group.accountId && !values(group).some(Boolean)
+  const [active, other] = keyGroups.value
+  return Boolean(form.label.trim() && ready(active) && (ready(other) || untouched(other)))
+})
 const webhookUrl = computed(() => {
   const connectionId = form.id || form.newId
   if (!projectId || !props.organizationId || !connectionId)
@@ -54,7 +78,7 @@ const load = async () => {
 }
 
 const resetForm = () => {
-  Object.assign(form, { id: '', newId: '', label: '', secretKey: '', webhookSecret: '', makeDefault: false })
+  Object.assign(form, emptyForm())
   formError.value = ''
   copied.value = false
 }
@@ -64,6 +88,9 @@ const editConnection = (connection) => {
   form.id = connection?.id || ''
   form.newId = connection ? '' : crypto.randomUUID()
   form.label = connection?.label || ''
+  form.sandbox = connection?.mode === 'test'
+  form.live.publishableKey = connection?.livePublishableKey || ''
+  form.test.publishableKey = connection?.sandboxPublishableKey || ''
   form.makeDefault = connection?.isDefault || connections.value.length === 0
   open.value = true
 }
@@ -79,8 +106,9 @@ const save = async () => {
       connectionId: form.id,
       newConnectionId: form.newId,
       label: form.label,
-      secretKey: form.secretKey,
-      webhookSecret: form.webhookSecret,
+      sandbox: form.sandbox,
+      live: { ...form.live },
+      test: { ...form.test },
       makeDefault: form.makeDefault,
     })
     if (props.organizationId === orgId) {
@@ -237,12 +265,15 @@ watch(() => props.organizationId, () => {
             <Badge v-if="connection.isDefault" variant="secondary">
               Default
             </Badge>
-            <Badge variant="outline">
-              {{ connection.mode === 'live' ? 'Live mode' : 'Test mode' }}
+            <Badge variant="outline" :class="connection.mode === 'test' ? 'border-amber-500/60 bg-amber-500/10' : ''">
+              {{ connection.mode === 'test' ? 'Sandbox mode' : 'Live mode' }}
             </Badge>
           </div>
           <p class="mt-1 break-all font-mono text-xs text-muted-foreground">
-            {{ connection.accountId }}
+            {{ connection.mode === 'test' ? connection.sandboxAccountId : connection.liveAccountId }}
+          </p>
+          <p v-if="connection.mode === 'test'" class="mt-1 text-xs text-muted-foreground">
+            Not accepting real payments.
           </p>
         </div>
         <edge-shad-button type="button" size="sm" variant="outline" class="gap-2" :aria-label="`Manage ${connection.label}`" @click="editConnection(connection)">
@@ -265,14 +296,51 @@ watch(() => props.organizationId, () => {
         </DialogHeader>
         <edge-shad-form v-if="open" class="space-y-4" @submit="save">
           <edge-shad-input v-model="form.label" name="stripe-connection-label" label="Connection name" placeholder="e.g. Membership payments" />
-          <edge-shad-input
-            v-model="form.secretKey"
-            name="stripe-connection-api-key"
-            type="password"
-            label="Stripe API key"
-            :placeholder="form.id ? 'Leave blank to keep the current key' : 'sk_… or rk_…'"
-            :input-attrs="{ autocomplete: 'new-password', spellcheck: 'false' }"
-          />
+          <div class="flex items-start justify-between gap-4 rounded-lg border p-3" :class="form.sandbox ? 'border-amber-500/60 bg-amber-500/10' : 'bg-muted/40'">
+            <div>
+              <label for="stripe-sandbox-mode" class="text-sm font-medium">Sandbox mode</label>
+              <p id="stripe-sandbox-help" class="mt-0.5 text-xs text-muted-foreground">
+                {{ form.sandbox
+                  ? 'Checkout uses the sandbox keys. Stripe test cards work and no real money moves, including on published events.'
+                  : 'Off. Checkout uses the live keys and charges real cards.' }}
+              </p>
+            </div>
+            <Switch id="stripe-sandbox-mode" v-model="form.sandbox" aria-describedby="stripe-sandbox-help" />
+          </div>
+          <fieldset v-for="group in keyGroups" :key="group.mode" class="space-y-3 rounded-lg border p-3">
+            <legend class="flex items-center gap-2 px-1 text-sm font-semibold">
+              {{ group.title }}
+              <Badge v-if="group.accountId" variant="secondary">
+                Connected
+              </Badge>
+            </legend>
+            <p v-if="group.accountId" class="break-all font-mono text-xs text-muted-foreground">
+              {{ group.accountId }}
+            </p>
+            <edge-shad-input
+              v-model="form[group.mode].publishableKey"
+              :name="`stripe-${group.mode}-publishable-key`"
+              :label="`${group.title} publishable key`"
+              :placeholder="`pk_${group.mode}_…`"
+              :input-attrs="{ autocomplete: 'off', spellcheck: 'false' }"
+            />
+            <edge-shad-input
+              v-model="form[group.mode].secretKey"
+              :name="`stripe-${group.mode}-api-key`"
+              type="password"
+              :label="`${group.title} secret key`"
+              :placeholder="group.accountId ? 'Leave blank to keep the current key' : `sk_${group.mode}_… or rk_${group.mode}_…`"
+              :input-attrs="{ autocomplete: 'new-password', spellcheck: 'false' }"
+            />
+            <edge-shad-input
+              v-model="form[group.mode].webhookSecret"
+              :name="`stripe-${group.mode}-webhook-secret`"
+              type="password"
+              :label="`${group.title} webhook signing secret`"
+              :placeholder="group.accountId ? 'Leave blank to keep the current secret' : 'whsec_…'"
+              :input-attrs="{ autocomplete: 'new-password', spellcheck: 'false' }"
+            />
+          </fieldset>
           <div class="space-y-2 rounded-lg border bg-muted/40 p-3">
             <p class="text-sm font-medium">
               Webhook endpoint
@@ -289,21 +357,12 @@ watch(() => props.organizationId, () => {
               Local endpoint. Use Stripe CLI forwarding for emulator testing; Stripe can’t reach it directly.
             </p>
             <p class="text-xs text-muted-foreground">
-              In Stripe, add this endpoint in the same account and mode as the API key. Select
+              Add this same address in Stripe for live and again in your sandbox. Each one has its own signing secret. Select
               <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>,
               <code>checkout.session.async_payment_failed</code>, <code>checkout.session.expired</code>,
               <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>, and <code>invoice.payment_failed</code>.
-              Paste the endpoint’s signing secret below.
             </p>
           </div>
-          <edge-shad-input
-            v-model="form.webhookSecret"
-            name="stripe-connection-webhook-secret"
-            type="password"
-            label="Webhook signing secret"
-            :placeholder="form.id ? 'Leave blank to keep the current secret' : 'whsec_…'"
-            :input-attrs="{ autocomplete: 'new-password', spellcheck: 'false' }"
-          />
           <label class="flex items-center gap-2 text-sm">
             <Checkbox v-model="form.makeDefault" :disabled="form.id ? connections.some(item => item.id === form.id && item.isDefault) : !connections.length" />
             Use as the organization default
@@ -315,7 +374,7 @@ watch(() => props.organizationId, () => {
             <edge-shad-button type="button" variant="outline" :disabled="saving" @click="open = false">
               Cancel
             </edge-shad-button>
-            <edge-shad-button type="submit" :disabled="saving || !form.label.trim() || (!form.id && (!form.secretKey.trim() || !form.webhookSecret.trim()))">
+            <edge-shad-button type="submit" :disabled="saving || !canSave">
               <Loader2 v-if="saving" class="mr-2 size-4 animate-spin" aria-hidden="true" />
               Save connection
             </edge-shad-button>

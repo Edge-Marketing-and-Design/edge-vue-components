@@ -68,8 +68,10 @@ const edgeFirebase = inject('edgeFirebase')
 const isGlobalAdmin = computed(() => edgeGlobal.isAdminGlobal(edgeFirebase).value)
 const richtextEnabledToggles = computed(() => {
   const baseToggles = ['bold', 'italic', 'strike', 'bulletlist', 'orderedlist', 'underline', 'link', 'files']
-  if (props.showRichtextArticleTools)
+  if (props.showRichtextArticleTools) {
     baseToggles.push('paragraph', 'heading2', 'heading3', 'blockquote', 'horizontalrule')
+    baseToggles.push('cmsBlock')
+  }
   if (props.showRichtextImageToggle)
     baseToggles.push('image')
   if (isGlobalAdmin.value)
@@ -84,8 +86,37 @@ const state = reactive({
   videoError: '',
   linkOther: false,
   richtextImageOpen: false,
+  richtextBlockOpen: false,
+  richtextBlockPayload: '',
+  richtextBlockError: '',
   richtextFileOpen: false,
 })
+
+const embeddedBlockTheme = computed(() => {
+  const site = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites`]?.[props.site]
+  const source = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/themes`]?.[site?.theme]
+  try {
+    const theme = typeof source?.theme === 'string' ? JSON.parse(source.theme) : source?.theme
+    return theme ? { ...theme, extraCSS: source?.extraCSS || '' } : null
+  }
+  catch {
+    return null
+  }
+})
+const openRichtextBlock = (payload = '') => {
+  state.richtextBlockPayload = payload
+  state.richtextBlockError = ''
+  state.richtextBlockOpen = true
+}
+const applyRichtextBlock = ({ block, html }) => {
+  try {
+    richtextEditorRef.value.insertCmsBlock(block, html)
+    state.richtextBlockOpen = false
+  }
+  catch (error) {
+    state.richtextBlockError = error.message
+  }
+}
 
 const hasImageTags = computed(() => {
   return Array.isArray(props.schema?.tags) && props.schema.tags.length > 0
@@ -493,7 +524,23 @@ onBeforeMount(async () => {
         :label="label"
         @request-image="openRichtextImagePicker"
         @request-file="openRichtextFilePicker"
+        @request-block="openRichtextBlock"
       />
+      <edge-shad-dialog v-model="state.richtextBlockOpen">
+        <DialogContent class="flex max-h-[90vh] w-full max-w-[1200px] flex-col overflow-hidden">
+          <p v-if="state.richtextBlockError" role="alert" class="text-sm text-destructive">
+            {{ state.richtextBlockError }}
+          </p>
+          <edge-cms-embedded-block-editor
+            v-if="state.richtextBlockOpen"
+            :payload="state.richtextBlockPayload"
+            :site="props.site"
+            :theme="embeddedBlockTheme"
+            @save="applyRichtextBlock"
+            @cancel="state.richtextBlockOpen = false"
+          />
+        </DialogContent>
+      </edge-shad-dialog>
       <edge-shad-dialog v-model="state.richtextImageOpen">
         <DialogContent class="w-full max-w-[1200px] max-h-[80vh] overflow-hidden">
           <DialogHeader>

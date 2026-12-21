@@ -45,6 +45,12 @@ workflow guide the remote endpoint serves. The remote `cms_contract` reads the
 Hub's contracts from `functions/agent-contracts/`; after editing a contract,
 run `node scripts/cms/sync-agent-contracts.mjs` in the Hub.
 
+For event registration blocks, start with `cms_guide` section **Event
+registration helper** and `cms_contract` kind `blocks`, section **Event
+registration helper**. The latter includes the copyable HTML. Use kind
+`posts`, section **Event registration** for the event settings. This is a
+normal Detail block, not a Vue override or a contact form.
+
 ## Generic Firestore Tools
 
 - `firestore_list_collections`: list child collections at the root or below a document path.
@@ -181,15 +187,16 @@ name cannot silently select the wrong theme. Its response includes:
   at the Hub checkout; the file must be inside the checkout, the block
   workspace or the temp directory, and at most 2 MB. Results then include
   `operationFile` (path, bytes, sha256); send the same file to the run.
-- `cms_upload_media`: add images to the organization's media library through
+- `cms_upload_media`: add images and PDFs to the organization's media library through
   the Hub's own upload (same file document, R2 copy, Cloudflare variants and
   tags as a Hub upload): public `url` sources the server fetches, or
   `localFile` sources that return a one-time upload link to PUT the file to.
-  JPEG, PNG, GIF and WebP up to 10 MB; SVG is refused. Deduplicates by source
-  URL and content, waits for Cloudflare, and records the call in
-  `cms-operations` as `media.upload`.
-- `cms_find_media`: find image media by file ids, source URL, name, tags or
-  site, with each image's status and Hub URL.
+  JPEG, PNG, GIF and WebP up to 10 MB and PDF up to 25 MB; SVG is refused.
+  800 new uploads per organization per day. Deduplicates by source URL and
+  content, waits for processing, and records the call in `cms-operations` as
+  `media.upload`. A PDF's `url` is its Hub file URL (R2).
+- `cms_find_media`: find image and PDF media by file ids, source URL, name,
+  `kind`, tags or site, with each file's kind, status and Hub URL.
 - `cms_block_base`: a block's current definition (open draft, else released)
   and its fingerprint, which `block.draft` must send as `baseHash`.
 - `cms_preview_url`: a 15-minute link to the Hub's preview of one draft page

@@ -70,7 +70,7 @@ test('shared Save changes maps only declared values into the unsaved entry', () 
   adapter.values.biography = '<p>Save this</p>'
   adapter.values['person.note'] = 'New note'
   adapter.values.unrelated = 'Do not apply'
-  assert.equal(adapter.preview(adapter.values).values.cmsPost[0].headline, 'Headline')
+  assert.equal(adapter.preview(adapter.values).values.cmsPost[0].headline, '', 'a cleared field previews empty, as on a page block')
   editor.applyPostBlockFields('profile', { values: adapter.values, template: 'Do not copy', content: [] }, doc)
   assert.equal(doc.headline, '')
   assert.equal(doc.biography, '<p>Save this</p>')

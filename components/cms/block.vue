@@ -4,8 +4,6 @@ import { renderTemplate } from '@edgedev/template-engine'
 import { ChevronDown, FilePen, GripVertical, ImagePlus, Loader2, LockKeyhole, LockOpen, Maximize2, Monitor, Pencil, Plus, Smartphone, Sparkles, Tablet, X } from 'lucide-vue-next'
 import { loadLibraryBlockForEditing, saveLibraryBlockEdit, saveWithBaseCheck } from '../../lib/cmsBlockRevisionClient'
 import { safeParseTagConfig } from '../../lib/cmsTagConfig'
-import { isEventRegistrationBlock } from '../../lib/cmsEventRegistration.mjs'
-import { compileEventRegistrationForm } from '../../lib/cmsEventFormMarkup.mjs'
 const props = defineProps({
   previewBlock: {
     type: Object,
@@ -15,7 +13,6 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  eventRegistrationDetail: Boolean,
   contentEditorAdapter: {
     type: Object,
     default: null,
@@ -603,7 +600,6 @@ const aiGenerateButtonSpotlightTimer = ref(null)
 const state = reactive({
   open: false,
   useForCustomPost: false,
-  useForEventRegistration: false,
   editorMode: 'fields',
   previewViewport: 'full',
   previewScale: '100',
@@ -2573,7 +2569,6 @@ const openEditor = async (event, options = {}) => {
     allowPaidPlan: siteAllowsSelfRegistration.value,
   })
   state.useForCustomPost = modelValue.value?.useForCustomPost === true
-  state.useForEventRegistration = isEventRegistrationBlock(modelValue.value)
   state.editorMode = 'fields'
   state.open = true
   state.afterLoad = true
@@ -2662,7 +2657,7 @@ const orderedMeta = computed(() => {
     ? (blockData?.template || modelValue.value?.template || '')
     : (blockData?.content || modelValue.value?.content || '')
   const orderedFields = templateIsV2
-    ? extractTemplateV2FieldsInOrder(tpl, Object.keys(metaObj))
+    ? extractTemplateV2FieldsInOrder(unwrapPreparedPostTemplate(tpl), Object.keys(metaObj))
     : extractFieldsInOrder(tpl)
 
   return orderCmsBlockEditorMeta({
@@ -2743,7 +2738,7 @@ const collectValidationErrors = () => {
   return errors
 }
 
-const save = async () => {
+const save = () => {
   const validationErrors = customPostFieldsOwnedByEntry.value ? [] : collectValidationErrors()
   if (validationErrors.length) {
     state.validationErrors = validationErrors
@@ -2766,20 +2761,6 @@ const save = async () => {
     ...modelValue.value,
     ...(customPostFieldsOwnedByEntry.value ? {} : { values: updatedValues, meta: updatedMeta }),
     ...(props.customPostTypeDetail ? { useForCustomPost: state.useForCustomPost === true } : {}),
-  }
-  if (props.eventRegistrationDetail) {
-    if (state.useForEventRegistration) {
-      try {
-        updated.eventRegistrationForm = await compileEventRegistrationForm(updated)
-      }
-      catch (error) {
-        state.validationErrors = [error.message || 'Could not read the registration form fields.']
-        return
-      }
-    }
-    else {
-      delete updated.eventRegistrationForm
-    }
   }
   const normalizedProtection = normalizeBlockProtection(state.protectionDraft, {
     allowPaidPlan: siteAllowsSelfRegistration.value,
@@ -3499,16 +3480,8 @@ const getTagsFromPosts = computed(() => {
                       <div class="prose prose-sm max-w-none" v-html="editorInstructionsHtml" />
                     </AlertDescription>
                   </Alert>
-                  <edge-shad-checkbox
-                    v-if="props.eventRegistrationDetail && (state.useForEventRegistration || /<form\b/i.test(modelValue?.template || modelValue?.content || ''))"
-                    v-model="state.useForEventRegistration" name="use-for-event-registration" item-class="!mt-0"
-                    @update:model-value="value => { if (value) state.useForCustomPost = false }"
-                  >
-                    <span class="block text-sm font-medium">Use as the event registration form</span>
-                    <span class="block text-xs font-normal text-muted-foreground">Use this form for free or paid registration. This applies only to this block on this detail layout.</span>
-                  </edge-shad-checkbox>
-                  <edge-shad-checkbox v-if="props.customPostTypeDetail && !state.useForEventRegistration" v-model="state.useForCustomPost" name="use-for-custom-post" item-class="!mt-0">
-                    <span class="block text-sm font-medium">Use for custom posts</span>
+                  <edge-shad-checkbox v-if="props.customPostTypeDetail" v-model="state.useForCustomPost" name="use-for-custom-post" item-class="!mt-0">
+                    <span class="block text-sm font-medium">Use for Post Editor</span>
                     <span class="block text-xs font-normal text-muted-foreground">Include this block in the entry form. Its content is edited separately for each post.</span>
                   </edge-shad-checkbox>
                   <Alert v-if="customPostFieldsOwnedByEntry" variant="info">

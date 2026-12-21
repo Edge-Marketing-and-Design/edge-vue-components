@@ -8,6 +8,7 @@ import { guardOverrideRename } from '../../lib/cmsOverrideRename'
 import { validateEditorBlock } from '../../lib/cmsBlockEditorChecks'
 import { editorTagOptions, offListBlockTags } from '../../lib/cmsBlockTags'
 import { useCmsBlockTagList } from '../../composables/useCmsBlockTagList'
+import { CMS_EVENT_REGISTRATION_EXAMPLE } from '../../lib/cmsEventRegistrationHelper.mjs'
 import { safeParseTagConfig } from '../../lib/cmsTagConfig'
 import { BLOCK_REVISION_DEFINITION_FIELDS, diffBlockMetadata } from '../../lib/cmsBlockRevisions'
 import { isLinkInput, normalizeLinkHref } from '../../lib/cmsOperations'
@@ -7168,9 +7169,28 @@ const exportCurrentBlock = async () => {
             <TabsContent value="form-helpers">
               <div class="h-[calc(100vh-190px)] overflow-y-auto pr-1 pb-6">
                 <div class="space-y-6">
+                  <section class="space-y-3 rounded-lg border p-4">
+                    <h3 class="text-base font-semibold">Event Registration Helper</h3>
+                    <p class="text-sm">
+                      Create a normal Template v2 block, allow the Post block type, and place it in the event type's Detail layout. Use your own HTML and styling. Leave Override Block off.
+                    </p>
+                    <p class="text-sm">
+                      Set tickets, prices, limits, and questions under the event's Registration tab. The block only presents ticket selection; attendee, payment, and confirmation steps use the event's own routes.
+                    </p>
+                    <dl class="space-y-2 text-sm">
+                      <div><dt class="inline font-medium"><code>data-cms-registration</code></dt><dd class="inline"> — outer wrapper; keep it separate from contact forms.</dd></div>
+                      <div><dt class="inline font-medium"><code>-form</code>, <code>-tickets</code>, <code>-ticket</code></dt><dd class="inline"> — hidden form, ticket list, and reusable ticket <code>&lt;template&gt;</code>.</dd></div>
+                      <div><dt class="inline font-medium"><code>-label</code>, <code>-price</code>, <code>-quantity</code></dt><dd class="inline"> — each ticket's name, price, and number input.</dd></div>
+                      <div><dt class="inline font-medium"><code>-total</code>, <code>-message</code>, <code>-submit</code></dt><dd class="inline"> — total, status messages, and submit button.</dd></div>
+                      <div><dt class="inline font-medium"><code>-preview</code>, <code>-external</code></dt><dd class="inline"> — optional inert preview and hidden external registration link.</dd></div>
+                    </dl>
+                    <p class="text-sm">Use the full <code>data-cms-registration-</code> prefix shown below. Start with the live form and external link hidden, and the ticket input and submit button disabled. Do not add <code>data-cms-form</code> or <code>cms-form</code>.</p>
+                    <pre class="overflow-auto rounded-md bg-muted p-3 text-xs"><code>{{ CMS_EVENT_REGISTRATION_EXAMPLE }}</code></pre>
+                    <p class="text-sm text-muted-foreground">The CMS preview does not create an order or take payment. Test the published event on a renderer that supports the helper.</p>
+                  </section>
                   <section class="space-y-2">
                     <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                      What This Does
+                      Contact Form Helpers
                     </h3>
                     <p class="text-sm text-foreground">
                       Add helper classes or data attributes to a CMS block form, and the client runtime will submit a

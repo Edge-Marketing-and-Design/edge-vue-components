@@ -433,6 +433,22 @@ const bindPostTemplate = (template, schema) => {
   return output + template.slice(cursor)
 }
 
+// The engine runs each queryItems entry as its own KV index lookup and unions
+// the results, then applies query rules as AND filters. Look up by the narrowest
+// key (the slug on detail pages) and filter to this post type afterward; the
+// type is a lookup only when it is the sole key, as on a plain listing.
+const postTypeLookup = (items, query, pageId, narrowed) => {
+  const type = postTypeKey(pageId)
+  const queryItems = { ...items }
+  delete queryItems.type
+  if (narrowed)
+    queryItems.name = '{routeLastSegment}'
+  const rules = (Array.isArray(query) ? query : []).filter(rule => rule?.field !== 'type')
+  if (!Object.keys(queryItems).length)
+    return { queryItems: { type }, query: rules.length ? rules : undefined }
+  return { queryItems, query: [...rules, { field: 'type', operator: '==', value: type }] }
+}
+
 // Adapt the page's public definition to the engine's existing posts source /
 // loop contract. Definitions stay inline on the page, never on the post.
 export const preparePostTypePage = (page, pageId) => {
@@ -445,17 +461,22 @@ export const preparePostTypePage = (page, pageId) => {
       block.meta ||= {}
       const postSources = Object.entries(block.dataSources).filter(([, source]) => source?.type === 'collection' && source.path === 'posts')
       for (const [alias, source] of postSources) {
-        const queryItems = { ...source.queryItems, ...block.meta?.[alias]?.queryItems, type: postTypeKey(pageId) }
-        if (detail)
-          queryItems.name = '{routeLastSegment}'
+        const lookup = postTypeLookup({ ...source.queryItems, ...block.meta?.[alias]?.queryItems }, source.query, pageId, detail)
         source.canonical = true
-        source.queryItems = queryItems
-        block.meta[alias] = { ...block.meta[alias], queryItems }
+        source.queryItems = lookup.queryItems
+        if (lookup.query)
+          source.query = lookup.query
+        else
+          delete source.query
+        block.meta[alias] = { ...block.meta[alias], queryItems: lookup.queryItems }
+        if (Array.isArray(block.meta[alias].query))
+          block.meta[alias].query = postTypeLookup({}, block.meta[alias].query, pageId, true).query
       }
       if (detail && block.useForCustomPost === true && !postSources.length && Object.entries(block.schema || {}).some(([key, config]) => safePostField(config?.postField || key) && config?.editable !== false && !config?.private)) {
         const alias = 'cmsPost'
-        block.dataSources[alias] = { type: 'collection', path: 'posts', uniqueKey: '{orgId}:{siteId}', canonical: true, queryItems: { type: postTypeKey(pageId), name: '{routeLastSegment}' }, limit: 1 }
-        block.meta[alias] = { queryItems: { type: postTypeKey(pageId), name: '{routeLastSegment}' }, limit: 1 }
+        const lookup = postTypeLookup({}, undefined, pageId, true)
+        block.dataSources[alias] = { type: 'collection', path: 'posts', uniqueKey: '{orgId}:{siteId}', canonical: true, queryItems: lookup.queryItems, query: lookup.query, limit: 1 }
+        block.meta[alias] = { queryItems: lookup.queryItems, limit: 1 }
         block.template = `{{#for post in source("${alias}")}}${bindPostTemplate(block.template || block.content || '', block.schema)}{{/for}}`
         block.templateVersion = 2
       }

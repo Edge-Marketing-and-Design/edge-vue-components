@@ -295,7 +295,7 @@ const agentErrorResponse = (error) => {
   return { status, body: { ok: false, code, message: status === 500 ? 'The operation failed.' : String(error.message || ''), details: error?.details || null } }
 }
 
-exports.agentOperation = onRequest({ timeoutSeconds: 120 }, async (req, res) => {
+exports.agentOperation = onRequest({ timeoutSeconds: 120, memory: '512MiB' }, async (req, res) => {
   if (req.method !== 'POST') {
     res.status(405).json({ ok: false, code: 'method-not-allowed', message: 'Use POST.' })
     return
