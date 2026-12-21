@@ -8,6 +8,11 @@ const emit = defineEmits(['save', 'cancel'])
 const block = ref(null)
 const error = ref('')
 const saving = ref(false)
+const editorAdapter = computed(() => ({
+  schema: block.value?.schema || {},
+  values: block.value?.values || {},
+  preview: values => ({ ...block.value, values }),
+}))
 const selectBlock = (value) => {
   try {
     block.value = prepareEmbeddedBlock(value)
@@ -66,7 +71,8 @@ const save = async () => {
       :site-id="site"
       :theme="theme"
       :edit-mode="false"
-      :standalone-preview="true"
+      :preview-block="block"
+      :content-editor-adapter="editorAdapter"
       :allow-preview-content-edit="true"
       :allow-delete="false"
       :allow-protection-editor="false"

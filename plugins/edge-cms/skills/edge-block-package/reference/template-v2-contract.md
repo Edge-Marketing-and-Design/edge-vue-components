@@ -215,7 +215,8 @@ form; outside addresses (`https://`, `mailto:`, `tel:`, `#section`) are kept.
 
 A richtext Article field can interleave prose with static Template v2 block
 snapshots. Use the article toolbar's Insert or edit CMS block; array fields
-stay editable in the normal block field editor. The richtext value remains
+stay editable in the normal block field editor. Reopening an embed edits its
+saved definition and values, not the latest library revision. The richtext value remains
 an HTML string containing visible rendered HTML and a versioned, URI-encoded
 snapshot attribute. Use the shared cmsEmbeddedBlocks helpers rather than
 inventing the serialization. Only static, non-synced, non-override blocks are

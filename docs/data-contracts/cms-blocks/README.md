@@ -149,6 +149,9 @@ field remains a richtext HTML string. Each embedded instance is an atomic
 `data-cms-block` holding a URI-encoded JSON `{ version: 1, block }` snapshot.
 The snapshot includes its static Template v2 definition, schema and values;
 array fields remain editable through the normal CMS block field editor.
+The embedded inspector supplies its saved schema and values through the shared
+content editor adapter, with its saved definition as the preview; reopening an
+embed does not substitute the latest library definition.
 
 The public renderer displays the saved HTML through richtext(), without
 fetching the library or interpreting the snapshot. Library releases do not
