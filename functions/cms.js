@@ -5671,8 +5671,11 @@ const validateEventRegistrationConfig = (value) => {
   })
   const { mode } = value
   const connectionId = String(value.connectionId || '').trim()
-  if (mode === 'free')
-    return { mode, fields }
+  if (mode === 'free') {
+    if (!eventTicketLimit(value.maxTickets))
+      throw new HttpsError('failed-precondition', 'Set a total ticket limit from 1 to 100,000.')
+    return { mode, fields, pricingMode: 'single', tickets: [{ id: 'single', label: 'Registration', unitAmount: 0, maxTickets: value.maxTickets }] }
+  }
   if (!validStripeSettingId(connectionId))
     throw new HttpsError('failed-precondition', 'Paid registration needs a Stripe account.')
   const currency = value.currency === undefined ? 'usd' : value.currency
@@ -5894,11 +5897,7 @@ const readEventInventory = (snapshot) => {
 const eventTicketsTaken = (inventory, ticketId) => Object.values(inventory.holds)
   .reduce((total, hold) => total + (hold.tickets[ticketId] || 0), inventory.counts[ticketId] || 0)
 
-const eventOrderUsesInventory = order => order.mode === 'paid'
-
 const writeEventHold = (transaction, refs, order, inventory, until) => {
-  if (!eventOrderUsesInventory(order))
-    return
   const holds = { ...inventory.holds }
   if (until !== 0)
     holds[order.orderId] = { until, tickets: Object.fromEntries(order.tickets.map(ticket => [ticket.id, ticket.quantity])) }
@@ -5947,12 +5946,10 @@ const eventRegistrationInboxEntry = (order, contact, paymentStatus) => {
 const confirmEventOrder = (transaction, refs, order, inventory, paymentStatus, fallbackEmail = '') => {
   const contact = eventContact(order)
   const entry = eventRegistrationInboxEntry(order, { ...contact, email: contact.email || fallbackEmail }, paymentStatus)
-  if (eventOrderUsesInventory(order)) {
-    const counts = { ...inventory.counts }
-    for (const ticket of order.tickets)
-      counts[ticket.id] = (counts[ticket.id] || 0) + ticket.quantity
-    writeEventHold(transaction, refs, order, { ...inventory, counts }, 0)
-  }
+  const counts = { ...inventory.counts }
+  for (const ticket of order.tickets)
+    counts[ticket.id] = (counts[ticket.id] || 0) + ticket.quantity
+  writeEventHold(transaction, refs, order, { ...inventory, counts }, 0)
   transaction.set(refs.inbox, entry)
   transaction.set(refs.order, { status: 'confirmed', answers: null, attendees: [], expiresAt: new Date(Date.now() + EVENT_PAYMENT_TTL_MS) }, { merge: true })
   return entry.data
@@ -5989,7 +5986,7 @@ const readEventTickets = (config, submitted) => {
   const valid = picks.length > 0 && picks.every(pick => Number.isSafeInteger(pick?.quantity) && pick.quantity > 0)
   if (!valid || picks.reduce((sum, pick) => sum + pick.quantity, 0) > EVENT_REGISTRATION_ORDER_LIMIT)
     throw new HttpsError('invalid-argument', 'Choose 1–20 tickets per order.')
-  const options = config.mode === 'free' ? [{ id: 'single', label: 'Registration', unitAmount: 0 }] : config.tickets
+  const options = config.tickets
   const quantities = new Map()
   for (const pick of picks) {
     const id = config.pricingMode === 'tiered' ? pick.tierId : 'single'
@@ -6039,8 +6036,7 @@ const createEventOrder = async (orgId, data) => {
     attendees: [],
     status: 'draft',
     checkoutSessionId: '',
-    // Free registration has no ticket limit, so there is nothing to hold.
-    holdExpiresAt: config.mode === 'paid' ? now + EVENT_HOLD_MS : null,
+    holdExpiresAt: now + EVENT_HOLD_MS,
     createdAt: now,
     expiresAt: new Date(now + EVENT_DRAFT_TTL_MS),
   }
@@ -6054,17 +6050,15 @@ const createEventOrder = async (orgId, data) => {
         assertEventOrderOpen(previous)
       return previous
     }
-    if (eventOrderUsesInventory(order)) {
-      const inventory = readEventInventory(inventorySnap)
-      if (inventory.pricingMode && inventory.pricingMode !== order.pricingMode && (Object.keys(inventory.counts).length || Object.keys(inventory.holds).length))
-        throw new HttpsError('failed-precondition', 'Ticket sales for this event need attention. Contact the organizer.')
-      const full = tickets.find(ticket => eventTicketsTaken(inventory, ticket.id) + ticket.quantity > ticket.maxTickets)
-      if (full) {
-        const left = Math.max(0, full.maxTickets - eventTicketsTaken(inventory, full.id))
-        throw new HttpsError('resource-exhausted', left ? `Only ${left} left for ${full.label}.` : `${full.label} is sold out.`)
-      }
-      writeEventHold(transaction, refs, order, inventory, order.holdExpiresAt)
+    const inventory = readEventInventory(inventorySnap)
+    if (inventory.pricingMode && inventory.pricingMode !== order.pricingMode && (Object.keys(inventory.counts).length || Object.keys(inventory.holds).length))
+      throw new HttpsError('failed-precondition', 'Ticket sales for this event need attention. Contact the organizer.')
+    const full = tickets.find(ticket => eventTicketsTaken(inventory, ticket.id) + ticket.quantity > ticket.maxTickets)
+    if (full) {
+      const left = Math.max(0, full.maxTickets - eventTicketsTaken(inventory, full.id))
+      throw new HttpsError('resource-exhausted', left ? `Only ${left} left for ${full.label}.` : `${full.label} is sold out.`)
     }
+    writeEventHold(transaction, refs, order, inventory, order.holdExpiresAt)
     transaction.set(refs.order, order)
     return order
   })
@@ -6274,7 +6268,10 @@ const completeFreeEventOrder = async (orgId, data) => {
       return null
     assertEventOrderOpen(order)
     assertEventOrderAnswered(order)
-    return confirmEventOrder(transaction, refs, order, readEventInventory(inventory), 'not_required')
+    const available = readEventInventory(inventory)
+    if (!Object.hasOwn(available.holds, order.orderId))
+      throw new HttpsError('failed-precondition', 'This registration expired. Start again from the event page.')
+    return confirmEventOrder(transaction, refs, order, available, 'not_required')
   })
   if (confirmed)
     await notifyEventRegistration(orgId, confirmed)

@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-21, registration HTML helpers, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
+Last verified: 2026-12-21, registration HTML helpers, free and paid ticket limits, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -230,8 +230,11 @@ registration and External link.
 
 The canonical post carries `eventRegistration`: `mode` (`none`, `external`,
 `free`, or `paid`), `url`, ordered `fields` (`id`, `label`, `type`,
-`scope` (`order` or `attendee`), `required`, and dropdown `options`). Paid
-tickets have a separate **Tickets & Pricing** tab in the editor:
+`scope` (`order` or `attendee`), `required`, and dropdown `options`). Free
+events have a **Tickets** tab with one required total `maxTickets`
+(1–100,000), no price, and no Stripe account. The same limit applies
+across all orders, including tickets on active holds. Paid tickets have a
+separate **Tickets & Pricing** tab in the editor:
 
 - `pricingMode: "single"` is the default: `connectionId`, `currency`,
   a decimal-string `amount` in major currency units, and total `maxTickets`.

@@ -331,7 +331,7 @@ test('free registration saves the contact step, confirms once, and needs the ord
   const { docs, order, start, inbox, eventMail } = fixture()
   const draft = await start('free', [{ quantity: 1 }])
   assert.deepEqual([...draft.steps], ['contact', 'confirmation'])
-  assert.equal(draft.holdExpiresAt, null)
+  assert.ok(Number.isFinite(draft.holdExpiresAt))
   assert.equal(draft.eventUrl, 'https://registration.example.com/events/community')
   const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
   await assert.rejects(order('read', { orderId: draft.orderId }), { code: 'not-found' })
@@ -353,6 +353,27 @@ test('free registration saves the contact step, confirms once, and needs the ord
   await assert.rejects(order('create', { postId: 'draft', tickets: [{ quantity: 1 }], requestId: '00000000-0000-0000-0000-000000000001' }), { code: 'not-found' })
   docs.get('organizations/org/sites/site/published_posts/free').event.endAtUtc = '2001-01-01T00:00:00Z'
   await assert.rejects(start('free', [{ quantity: 1 }], '000000000002'), { code: 'failed-precondition' })
+})
+
+test('free ticket capacity includes active holds and confirmed orders, and cancellation releases a hold', async () => {
+  const { docs, order, start, inbox, checkout, stored } = fixture()
+  const config = docs.get('organizations/org/sites/site/published_posts/free').eventRegistration
+  delete config.maxTickets
+  await assert.rejects(start('free', [{ quantity: 1 }]), { code: 'failed-precondition', message: 'Set a total ticket limit from 1 to 100,000.' })
+  Object.assign(config, { maxTickets: 2, connectionId: '', amount: '' })
+  const first = await start('free', [{ quantity: 2 }])
+  await assert.rejects(start('free', [{ quantity: 1 }], '000000000002'), { code: 'resource-exhausted' })
+  const key = draft => ({ orderId: draft.orderId, orderSecret: draft.orderSecret })
+  await order('cancel', key(first))
+  const next = await start('free', [{ quantity: 2 }], '000000000002')
+  await order('saveContact', { ...key(next), answers: buyer })
+  await order('complete', key(next))
+  await order('complete', key(next))
+  assert.equal(inbox(next.orderId).quantity, 2)
+  assert.equal(stored('inventory/free').counts.single, 2)
+  assert.equal(Object.keys(stored('inventory/free').holds).length, 0)
+  await assert.rejects(start('free', [{ quantity: 1 }], '000000000003'), { code: 'resource-exhausted' })
+  assert.equal(checkout.length, 0)
 })
 
 test('registration never reads fields from a block and only starts on a published domain', async () => {

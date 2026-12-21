@@ -31,7 +31,7 @@ watch(() => config.value.mode, () => {
   formTab.value = 'fields'
 })
 // Check tickets on their own; the shared check would report a field problem first.
-const ticketsProblem = computed(() => config.value.mode === 'paid'
+const ticketsProblem = computed(() => hasForm.value
   ? eventRegistrationProblem({ type: 'event', eventRegistration: { ...config.value, fields: registrationStarterFields() } })
   : '')
 const org = computed(() => edgeGlobal.edgeState.currentOrganization)
@@ -201,8 +201,8 @@ watch([org, () => props.site, () => config.value.mode], refreshAccounts, { immed
         <TabsTrigger value="fields">
           <ListChecks class="mr-1.5 inline size-4 align-text-bottom" aria-hidden="true" />Registration fields
         </TabsTrigger>
-        <TabsTrigger v-if="config.mode === 'paid'" value="tickets">
-          <Ticket class="mr-1.5 inline size-4 align-text-bottom" aria-hidden="true" />Tickets &amp; Pricing
+        <TabsTrigger value="tickets">
+          <Ticket class="mr-1.5 inline size-4 align-text-bottom" aria-hidden="true" />{{ config.mode === 'paid' ? 'Tickets & Pricing' : 'Tickets' }}
           <template v-if="ticketsProblem">
             <span class="ml-1 inline-block size-2 rounded-full bg-destructive align-middle" aria-hidden="true" />
             <span class="sr-only">Needs details</span>
@@ -249,8 +249,16 @@ watch([org, () => props.site, () => config.value.mode], refreshAccounts, { immed
           </draggable>
         </div>
       </TabsContent>
-      <TabsContent v-if="config.mode === 'paid'" value="tickets" class="mt-3 space-y-3">
-        <div class="overflow-hidden rounded-xl border bg-card">
+      <TabsContent value="tickets" class="mt-3 space-y-3">
+        <div v-if="config.mode === 'free'" class="overflow-hidden rounded-xl border bg-card">
+          <p class="border-b bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+            Registration is free. Set how many tickets are available across all orders.
+          </p>
+          <div class="max-w-xs p-4">
+            <edge-shad-input :model-value="config.maxTickets ?? ''" name="event-free-ticket-limit" type="number" label="Total tickets available" placeholder="e.g. 100" :input-attrs="{ min: 1, max: 100000, step: 1 }" :disabled="disabled" @update:model-value="value => change({ maxTickets: ticketLimit(value) })" />
+          </div>
+        </div>
+        <div v-else class="overflow-hidden rounded-xl border bg-card">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/20 px-4 py-3">
             <p class="text-xs text-muted-foreground">
               {{ config.pricingMode === 'tiered' ? 'Buyers can mix tiers in one order. Each tier has its own ticket limit.' : 'Every ticket has the same price.' }}
