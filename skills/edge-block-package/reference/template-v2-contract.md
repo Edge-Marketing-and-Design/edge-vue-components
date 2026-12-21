@@ -108,7 +108,10 @@ change a source path or embed sample values to enable this preview behavior.
 
 In event Detail layouts, registration helper attributes are markup hooks,
 not schema inputs. Ticket amounts, capacity and registration questions come
-from the published event, not from the block's editable values.
+from the published event, not from the block's editable values. Read
+`cms_contract` kind `blocks`, section **Event registration helper**, for
+the copyable markup. Use a normal Post block, leave Override Block off, and
+keep its live controls hidden or disabled until the renderer activates them.
 
 Use these classifications:
 

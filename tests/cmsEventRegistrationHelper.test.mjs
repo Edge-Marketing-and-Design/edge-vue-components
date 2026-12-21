@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { mountCmsEventRegistration } from '../lib/cmsEventRegistrationHelper.mjs'
+import { CMS_EVENT_REGISTRATION_EXAMPLE, mountCmsEventRegistration } from '../lib/cmsEventRegistrationHelper.mjs'
+
+test('the Block Editor and both MCP contract copies share the same HTML example', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  for (const path of ['../docs/data-contracts/cms-blocks/README.md', '../../functions/agent-contracts/blocks.md'])
+    assert.ok(read(path).includes(CMS_EVENT_REGISTRATION_EXAMPLE), path)
+  assert.match(read('../components/cms/blockEditor.vue'), /\{\{ CMS_EVENT_REGISTRATION_EXAMPLE \}\}/)
+  const guide = read('../functions/agentGuide/cms-agent-guide.md')
+  assert.match(guide, /## Event registration helper/)
+  assert.equal(read('../../functions/agentGuide/cms-agent-guide.md'), guide)
+})
 
 const fixture = () => {
   const listeners = new Map()

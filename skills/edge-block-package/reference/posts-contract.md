@@ -41,7 +41,9 @@ named tiers with amounts and individual limits. No Stripe catalog product
 or price is selected. Choose **Per order** or **Per attendee** for each
 question. On the detail layout, use a normal block with the
 `data-cms-registration` helper hooks and the site's own styling. Do not use
-contact-form hooks for registration. The renderer reads `eventRegistration.fields` from
+contact-form hooks for registration. Read `cms_contract` kind `blocks`,
+section **Event registration helper** for the authoring example; place with
+`area: "post"` and leave `useForCustomPost` off. The renderer reads `eventRegistration.fields` from
 the canonical post; it is not index metadata and is not a generic custom field.
 External registration links remain valid. Do not
 render a normal contact form as a paid registration or infer payment from

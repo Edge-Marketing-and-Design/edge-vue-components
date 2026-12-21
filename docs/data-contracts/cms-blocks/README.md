@@ -2,7 +2,7 @@
 
 Status: in use in every Hub, for every block the CMS places on a page or post.
 
-Last verified: 2026-12-21, embedded article blocks, snapshot limits, sanitization and editor round trips
+Last verified: 2026-12-21, embedded article block round trips, snapshot limits, sanitization, and event registration HTML hooks and authoring example
 
 This contract covers library blocks, the block instances placed on pages and
 posts, draft revisions, releases, propagation and the shared validation rules.
@@ -352,6 +352,45 @@ A complete configuration plus its one-template example, all helper signatures,
 limits, cache/event behavior and verification steps are in
 [interactive collections](../../../skills/edge-block-package/reference/interactive-collections.md).
 The existing grammar's condition rule remains verified with engine 26.11.1.
+
+### Event registration helper
+
+Use an ordinary Template v2 block with `type: ["Post"]` on an event-enabled
+post type's Detail layout (`area: "post"` in `page.placeBlock`). Keep
+`isOverrideBlock` and `useForCustomPost` off. The name and styles are up to
+the site; there is no built-in picker item. Configure questions, prices,
+capacities, Stripe, and the registration method in the event's Hub editor
+(see the posts contract). Do not create block schema fields for those values.
+
+```html
+<section data-cms-registration>
+  <h2>Register for this event</h2>
+  <p data-cms-registration-preview>Editor preview · Sample ticket</p>
+  <form data-cms-registration-form hidden>
+    <div data-cms-registration-tickets></div>
+    <template data-cms-registration-ticket>
+      <label>
+        <span data-cms-registration-label></span>
+        <span data-cms-registration-price></span>
+        <input data-cms-registration-quantity type="number" min="0" step="1" disabled>
+      </label>
+    </template>
+    <p>Total: <strong data-cms-registration-total></strong></p>
+    <p data-cms-registration-message role="status"></p>
+    <button data-cms-registration-submit type="submit" disabled>Register</button>
+  </form>
+  <a data-cms-registration-external hidden>Register on the event website</a>
+</section>
+```
+
+Keep the form and external link hidden before hydration and the controls
+disabled as shown. The renderer repeats the ticket template and fills the
+label, price, total and status as plain text. The optional preview is inert
+and the optional external link is populated from the event's external mode.
+Do not nest this in a contact form, add `data-cms-form` or `cms-form`, or
+write an inline payment or API script. The renderer handles order creation
+and the steps under the event URL. The CMS preview cannot register anyone;
+verify real behavior on a published renderer that supports the helper.
 
 ### Block instance
 

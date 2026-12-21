@@ -142,6 +142,22 @@ API, an import, a feed, or another system.
 
 A person publishes the defining page, then each entry, in the Hub.
 
+## Event registration helper
+
+- Read `cms_contract` kind `blocks`, section **Event registration helper**
+  for the full HTML example, and kind `posts`, section **Event registration**
+  for the event-owned settings.
+- Create or reuse a normal Template v2 Post block with
+  `data-cms-registration`. Use the site's styling. With
+  `page.placeBlock`, place it on the event type's defining page with
+  `area: "post"`; leave `useForCustomPost` off. Do not use the old picker
+  override, a Vue override, or the contact-form helper.
+- The editor configures the questions, ticket prices, capacity and payment
+  account on the event in the Hub. Do not write these into the block schema
+  or hardcode checkout URLs. Keep the preview inert and the live form
+  hidden until the renderer initializes it. Check and save the draft;
+  a person publishes and verifies registration on the public renderer.
+
 ## Interactive collection blocks
 
 Prefer generic collectionFilter/collectionOptions/paired collectionResults

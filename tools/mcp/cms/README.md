@@ -45,6 +45,12 @@ workflow guide the remote endpoint serves. The remote `cms_contract` reads the
 Hub's contracts from `functions/agent-contracts/`; after editing a contract,
 run `node scripts/cms/sync-agent-contracts.mjs` in the Hub.
 
+For event registration blocks, start with `cms_guide` section **Event
+registration helper** and `cms_contract` kind `blocks`, section **Event
+registration helper**. The latter includes the copyable HTML. Use kind
+`posts`, section **Event registration** for the event settings. This is a
+normal Detail block, not a Vue override or a contact form.
+
 ## Generic Firestore Tools
 
 - `firestore_list_collections`: list child collections at the root or below a document path.
