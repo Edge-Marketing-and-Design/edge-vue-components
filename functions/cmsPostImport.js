@@ -70,9 +70,11 @@ const buildSnapshot = async ({ siteRef, orgId, siteId, postId, draft, entry, def
       throw new Error('Its post type page is not published. Publish the page first.')
     payload = withPostProjection(buildTypedPost({ page: definition.data(), pageId: draft.postTypeId, post: draft, previous: draft, forPublication: true }), definition.data())
   }
+  // No publishAt fields on the snapshot: the Hub compares a custom post type
+  // entry's draft with its snapshot field by field, and the draft has none.
   delete payload.publishAt
   delete payload.publishAtTimezone
-  payload.publishAtError = ''
+  delete payload.publishAtError
   payload.doc_created_at = entry.publishedMs
   payload.publishedAt = entry.publishedAt
   if (entry.hidePublishedDate)
