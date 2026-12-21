@@ -85,7 +85,7 @@ test('the Block Editor, picker and library read the organization list', async ()
   assert.match(editor, /title: `\$\{item\.name\} \(not in the list\)`/, 'off-list tags are marked')
 
   const picker = await read('../components/cms/blockPicker.vue')
-  assert.match(picker, /const getTagsFromBlocks = computed\(\(\) => pickerTagOptions\(blockTagList\.value, blocks\.value\)\)/)
+  assert.match(picker, /const tags = pickerTagOptions\(blockTagList\.value, blocks\.value\)/)
   assert.equal([...picker.matchAll(/selectedTags: \['Quick Picks'\]/g)].length, 2, 'the picker still opens on Quick Picks')
 
   const manager = await read('../components/cms/blocksManager.vue')

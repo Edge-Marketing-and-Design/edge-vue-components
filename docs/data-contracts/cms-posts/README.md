@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-21, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
+Last verified: 2026-12-21, built-in registration override, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -193,6 +193,13 @@ Each Hub lists the tests in its own checkout under "This Hub". Shared:
   post reads and the draft-only `post.*` operations.
 
 ## Event registration
+
+To place registration, open an event post type's Detail layout and select
+**Registration → Event Registration** in the block picker. This built-in
+override works across organizations and themes without a library block
+or release. It is not in Quick Picks. The inline block provides a disabled
+sample in the Hub; the public renderer uses the current event's registration
+settings. It has no event-specific inputs or library identity.
 
 Both editors keep title, slug, preview text, tags, type, and featured image
 in **Post Details**, leaving the main canvas for content. Event posts also
