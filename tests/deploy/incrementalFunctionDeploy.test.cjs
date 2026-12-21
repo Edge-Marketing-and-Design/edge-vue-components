@@ -506,6 +506,19 @@ test('locks and state use generation preconditions and only owned lock is delete
   assert.ok(urls[1].includes('ifGenerationMatch=7'))
   assert.ok(urls[2].includes('ifGenerationMatch=42'))
 })
+test('an expired access token is fetched again and the request retried once', async () => {
+  const tokens = ['expired-token', 'fresh-token']
+  const seen = []
+  const cloud = new DeployCloud({ projectId: 'test-project', tokenProvider: () => tokens.shift() || 'unexpected',
+    fetchImpl: async (url, options) => {
+      seen.push(options.headers.Authorization)
+      return options.headers.Authorization === 'Bearer fresh-token' ? new Response(null, { status: 204 }) : new Response('{}', { status: 401 })
+    } })
+  await cloud.releaseLock('42')
+  assert.deepEqual(seen, ['Bearer expired-token', 'Bearer fresh-token'])
+  const denied = new DeployCloud({ projectId: 'test-project', tokenProvider: () => 'bad-token', fetchImpl: async () => new Response('{}', { status: 401 }) })
+  await assert.rejects(denied.releaseLock('42'), /HTTP 401/)
+})
 test('public IAM already set is a read-only operation', async () => {
   const cloud = api((url, options) => {
     assert.equal(options.method, 'GET')
