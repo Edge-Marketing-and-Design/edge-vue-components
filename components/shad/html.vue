@@ -1,5 +1,6 @@
 <script setup>
 // import { Extension } from '@tiptap/core'
+import DOMPurify from 'dompurify'
 import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
 import TextStyle from '@tiptap/extension-text-style'
@@ -28,6 +29,7 @@ import {
   ListOrdered,
   ListTree,
   Minus,
+  PanelsTopLeft,
   Pilcrow,
   Redo,
   RemoveFormatting,
@@ -39,6 +41,8 @@ import {
   Undo,
   WrapText,
 } from 'lucide-vue-next'
+import { embeddedHtmlOptions } from '../../lib/cmsEmbeddedBlocks.mjs'
+import { applyEmbeddedBlock, createEmbeddedBlockNode } from '../../lib/cmsEmbeddedBlockNode.mjs'
 import ToggleGroupItem from '~/components/ui/toggle-group/ToggleGroupItem.vue'
 
 const props = defineProps({
@@ -96,7 +100,7 @@ const props = defineProps({
     default: '',
   },
 })
-const emits = defineEmits(['update:modelValue', 'requestImage', 'requestFile'])
+const emits = defineEmits(['update:modelValue', 'requestImage', 'requestFile', 'requestBlock'])
 const DEFAULT_IMAGE_WIDTH = 33
 const DEFAULT_HEIGHT_CLASS = 'edge-editor-height-default'
 const sizeWidths = {
@@ -331,11 +335,24 @@ const formatSourceHtml = async () => {
   },
 }) */
 
+let embeddedEditSession = null
+const requestCmsBlock = () => {
+  if (!editor.value || !props.enabledToggles.includes('cmsBlock'))
+    return
+  embeddedEditSession = { bookmark: editor.value.state.selection.getBookmark(), document: editor.value.state.doc }
+  emits('requestBlock', editor.value.isActive('cmsEmbeddedBlock') ? editor.value.getAttributes('cmsEmbeddedBlock').payload : '')
+}
+const insertCmsBlock = (block, html) => {
+  applyEmbeddedBlock(editor.value, embeddedEditSession, block, DOMPurify.sanitize(html, embeddedHtmlOptions))
+  embeddedEditSession = null
+}
+
 onMounted(() => {
   const extensions = [
     StarterKit,
     TextStyle,
     EdgeImage,
+    createEmbeddedBlockNode({ sanitizeHtml: html => DOMPurify.sanitize(html, embeddedHtmlOptions) }),
     Underline,
   ]
   if (props.enableLinks) {
@@ -549,6 +566,7 @@ const removeLinkFromDialog = () => {
 defineExpose({
   insertImage,
   insertFile,
+  insertCmsBlock,
 })
 </script>
 
@@ -736,6 +754,17 @@ defineExpose({
                     <Pilcrow :size="16" />
                   </Button>
 
+                  <Button
+                    v-if="enabledToggles.includes('cmsBlock')"
+                    type="button"
+                    variant="outline"
+                    :class="toolbarControlClass"
+                    title="Insert or edit CMS block"
+                    aria-label="Insert or edit CMS block"
+                    @click.prevent="requestCmsBlock"
+                  >
+                    <PanelsTopLeft :size="16" />
+                  </Button>
                   <Button
                     v-if="enabledToggles.includes('image')"
                     variant="outline"

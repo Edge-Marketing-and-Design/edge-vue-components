@@ -208,6 +208,20 @@ form; outside addresses (`https://`, `mailto:`, `tel:`, `#section`) are kept.
 - The address doesn't follow a page renamed or moved later; the picker shows
   a warning for an address no page uses.
 
+### Embedded article blocks
+
+A richtext Article field can interleave prose with static Template v2 block
+snapshots. Use the article toolbar's Insert or edit CMS block; array fields
+stay editable in the normal block field editor. The richtext value remains
+an HTML string containing visible rendered HTML and a versioned, URI-encoded
+snapshot attribute. Use the shared cmsEmbeddedBlocks helpers rather than
+inventing the serialization. Only static, non-synced, non-override blocks are
+supported; no data sources, scripts, forms, players or nested embeds. The
+blocks contract's Embedded article blocks section defines bounds and editing
+behavior. Public output uses saved HTML and does not follow library releases.
+Deploy the Hub editor support before migrating existing posts. No template
+engine or public renderer change is needed.
+
 ## Markup and accessibility
 
 - Preserve semantic landmarks and heading order.

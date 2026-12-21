@@ -511,6 +511,38 @@
         { "path": "edge/skills/edge-site-export/SKILL.md", "section": "2. Export", "says": "How the export finds pages (menus), posts (type indexes at their post page paths) and everything else (sitemap, links)" },
         { "path": "edge/skills/edge-site-export/SKILL.md", "section": "3. Work through the report", "says": "Every warning code export-site.mjs writes and what to do about it" }
       ]
+    },
+    {
+      "id": "embedded-article-blocks",
+      "name": "Static CMS blocks embedded in rich text",
+      "code": [
+        "edge/components/shad/html.vue",
+        "edge/components/cms/embeddedBlockEditor.vue",
+        "edge/lib/cmsEmbeddedBlocks.mjs",
+        "edge/lib/cmsEmbeddedBlockNode.mjs"
+      ],
+      "documents": [
+        {
+          "path": "edge/docs/data-contracts/cms-blocks/README.md",
+          "section": "Embedded article blocks",
+          "says": "Snapshot serialization, static limits, sanitization, editing and public HTML behavior"
+        },
+        {
+          "path": "edge/docs/data-contracts/cms-posts/README.md",
+          "section": "Embedded blocks in article fields",
+          "says": "Richtext field values remain strings; no custom-post layout conversion"
+        },
+        {
+          "path": "edge/skills/edge-block-package/reference/template-v2-contract.md",
+          "section": "Embedded article blocks",
+          "says": "How authors place static library instances inside existing richtext fields"
+        },
+        {
+          "path": "edge/skills/edge-block-package/reference/posts-contract.md",
+          "section": "Tables inside a richtext article",
+          "says": "Agent migration uses shared snapshots and values-only field updates after deployment"
+        }
+      ]
     }
   ]
 }

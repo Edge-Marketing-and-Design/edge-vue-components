@@ -123,6 +123,17 @@ with `path: "posts"` and `uniqueKey: "{orgId}:{siteId}"`:
 The field names and the listing and detail sources are spelled out in the
 `edge-block-package` skill's `reference/posts-contract.md`.
 
+## Embedded blocks in article fields
+
+A string-valued richtext Article field can contain editable static CMS block
+snapshots interleaved with normal prose. This does not turn a custom post into
+a copied-layout post or permit post.placeBlock on values-only posts. Use
+post.update fields.values to update the existing richtext field. The blocks
+contract's Embedded article blocks section owns snapshot encoding, bounds,
+sanitization and editor requirements. The whole field continues to render via
+richtext(); no library lookup, post-type schema migration or renderer change
+is added. Deploy the preserving Hub editor before migrating content.
+
 ## Consumers
 
 - **Hub:** `edge/components/cms/posts.vue` (editor, publish, schedule,

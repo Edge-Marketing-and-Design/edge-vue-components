@@ -2,7 +2,7 @@
 
 Status: in use in every Hub, for every block the CMS places on a page or post.
 
-Last verified: 2026-12-10, template conditions and block validation checked after retirement of theme type roles
+Last verified: 2026-12-21, embedded article blocks, snapshot limits, sanitization and editor round trips
 
 This contract covers library blocks, the block instances placed on pages and
 posts, draft revisions, releases, propagation and the shared validation rules.
@@ -140,6 +140,38 @@ the media record/file, change a paired alt-text field or change another image
 field. The action is visible without hovering over the preview. Empty image
 fields always show Select Image (including immediately after clearing); hover
 overlays are used only when an existing image is present.
+
+### Embedded article blocks
+
+Article-enabled rich-text inputs expose Insert or edit CMS block. The stored
+field remains a richtext HTML string. Each embedded instance is an atomic
+`div[data-cms-embedded-block="1"]` containing sanitized rendered HTML, with
+`data-cms-block` holding a URI-encoded JSON `{ version: 1, block }` snapshot.
+The snapshot includes its static Template v2 definition, schema and values;
+array fields remain editable through the normal CMS block field editor.
+
+The public renderer displays the saved HTML through richtext(), without
+fetching the library or interpreting the snapshot. Library releases do not
+update embedded copies. Select an embedded block and use the named toolbar
+button to edit its copy; drag, cut/paste, undo and removal use normal editor
+node behavior. Applying or canceling the block modal is detached from saving
+the article/post. All rich-text editors register the atom to preserve saved
+embeds even when insertion tools are disabled.
+
+Only static, non-synced blocks without data sources, Vue overrides, scripts,
+forms, external players or nested embeds are accepted. Snapshot limit: 128 KB;
+article insertion limit: 50 embeds and 750 KB of saved HTML. DOMPurify sanitizes
+visible output, removing scripts, inline styles, event handlers and active
+content. Malformed snapshot data preserves sanitized visible HTML and reports
+an error when an editor tries to open it. A stale modal cannot overwrite
+article changes made after it opened. No post-schema or public renderer changes
+are required. Deploy the supporting Hub editor before migrating stored posts;
+older editors do not preserve the atom.
+
+Owners: `edge/components/shad/html.vue`, `edge/components/cms/blockInput.vue`,
+`embeddedBlockEditor.vue`, `edge/lib/cmsEmbeddedBlocks.mjs` and
+`cmsEmbeddedBlockNode.mjs`. Tests include snapshot validation and actual
+Tiptap load/save/source/undo round trips with multiple table instances.
 
 ### Input types
 

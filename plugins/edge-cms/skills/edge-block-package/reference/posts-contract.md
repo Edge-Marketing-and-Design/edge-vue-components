@@ -51,3 +51,15 @@ Hub's event registration handoff.
 ## Page setup
 
 A post-enabled page has two arrangements: page content (listing at `/route`) and the post template (detail at `/route/<slug>`). Chrome blocks placed on posts must be `type: ["Page", "Post"]`.
+
+## Tables inside a richtext article
+
+Values-only custom posts still reject post.placeBlock. For richtext article
+fields, the supported editor can embed static CMS block snapshots alongside
+prose while preserving the string-valued field and its post-type schema.
+Table array inputs remain editable through the embedded block's normal field
+editor. Use the shared cmsEmbeddedBlocks helpers for agent replacements and
+post.update fields.values for the existing article field. The blocks contract
+owns the encoded snapshot shape and limits. These are local article copies,
+not synced library placements. Deploy the preserving Hub editor before
+migrating stored articles; the public renderer needs only the saved HTML.
