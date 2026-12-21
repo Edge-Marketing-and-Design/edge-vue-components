@@ -347,3 +347,28 @@ test('a post preview hides a section the block shows only when its text is set',
   assert.doesNotMatch(await render({ body: '<p>Text</p>' }), /<a /)
   assert.match(await render({ body: '<p>Text</p>', buttonText: 'Read more', buttonUrl: '/more/' }), /<a href="\/more\/">Read more<\/a>/)
 })
+
+test('postTypeBinding "list" binds a detail-area source to the type without narrowing it to the entry', () => {
+  const related = { type: 'collection', path: 'posts', uniqueKey: '{orgId}:{siteId}', postTypeBinding: 'list', query: [{ field: 'type', operator: '==', value: 'post' }], limit: 3 }
+  const definition = page()
+  definition.postContent.push({ id: 'related', templateVersion: 2, template: '{{#for r in source("related")}}{{ r.title }}{{/for}}', dataSources: { related } })
+  const prepared = preparePostTypePage(definition, 'a')
+  const source = prepared.postContent[1].dataSources.related
+  assert.deepEqual(source.queryItems, { type: postTypeKey('a') })
+  assert.equal(source.query, undefined, 'the plain post type rule is replaced by the type lookup')
+  assert.equal(source.canonical, true)
+  const detail = prepared.postContent[0].dataSources.cmsPost
+  assert.equal(detail.queryItems.name, '{routeLastSegment}', 'unmarked sources are still narrowed')
+})
+
+test('postTypeBinding "none" leaves a source as authored and out of the index projection', () => {
+  const news = { type: 'collection', path: 'posts', uniqueKey: '{orgId}:{siteId}', postTypeBinding: 'none', query: [{ field: 'type', operator: '==', value: 'post' }], limit: 3 }
+  const definition = page()
+  definition.content.push(block('{{#for n in source("news")}}{{ n.secretNewsField }}{{/for}}', { id: 'news', dataSources: { news: structuredClone(news) } }))
+  definition.postContent.push({ id: 'feed', templateVersion: 2, template: '{{#for n in source("news")}}{{ n.title }}{{/for}}', dataSources: { news: structuredClone(news) } })
+  const prepared = preparePostTypePage(definition, 'a')
+  assert.deepEqual(prepared.content[1].dataSources.news, news)
+  assert.deepEqual(prepared.postContent[1].dataSources.news, news)
+  assert.equal(collectPostFields(prepared.content).includes('secretNewsField'), false)
+  assert.deepEqual(postProjection(prepared).fields, ['featured', 'headline', 'photo'])
+})

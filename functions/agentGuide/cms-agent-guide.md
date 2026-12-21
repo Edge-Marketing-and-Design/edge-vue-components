@@ -108,7 +108,13 @@ API, an import, a feed, or another system.
    `area: "post"`, the detail blocks. Add `useForCustomPost: true` to each
    detail block whose fields are the entry's content (or set it later with
    `page.setValues`). Unmarked blocks keep page-owned values and appear on
-   every entry unchanged. A detail field maps to an entry path through its
+   every entry unchanged. Every `posts` Data Source on the page is bound to
+   the type, and in the post area narrowed to the current entry. Set the
+   source's `postTypeBinding` to `"list"` to bind it to the type without
+   narrowing (related entries on the detail page), or to `"none"` to leave it
+   as authored (ordinary posts or another type, such as a news feed on an
+   entry page); a `"none"` source's fields are not part of the type's index
+   projection. A detail field maps to an entry path through its
    schema `postField` (else its key); `editable: false` and `private: true`
    fields are not entry fields. An entry's standard field names (`name`,
    the slug, `title`, `blurb`, `tags`, `featuredImage`, `hidePublishedDate`,
