@@ -20,14 +20,22 @@ class DeployCloud {
     this.lockName = 'functions/deploy-lock.json'
   }
   async request(url, { method = 'GET', body, optional404 = false } = {}) {
-    if (!this.token || Date.now() > this.tokenExpires) {
-      this.token = await this.tokenProvider()
-      this.tokenExpires = Date.now() + 40 * 60 * 1000
+    // gcloud hands back its own cached token, which may expire well before the
+    // local refresh time, so a rejected token is fetched again and the request
+    // is retried once. A 401 means the request was not carried out.
+    let response
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!this.token || Date.now() > this.tokenExpires) {
+        this.token = await this.tokenProvider()
+        this.tokenExpires = Date.now() + 10 * 60 * 1000
+      }
+      response = await this.fetch(url, {
+        method, headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000),
+      })
+      if (response.status !== 401) break
+      this.token = ''
     }
-    const response = await this.fetch(url, {
-      method, headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000),
-    })
     if (optional404 && response.status === 404) return null
     if (!response.ok) throw new CloudApiError(response.status, `${method} ${new URL(url).pathname}`)
     if (response.status === 204) return null
