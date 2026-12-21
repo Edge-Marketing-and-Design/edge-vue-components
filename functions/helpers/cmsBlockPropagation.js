@@ -244,16 +244,32 @@ const applyBlockToDocument = async (transaction, db, {
       publications.set(reference, resolvePublicationFile(transaction, orgRef, reference))
     return publications.get(reference)
   }
-  const { touched, content, postContent } = await buildPageBlockUpdate(pageData, blockId, beforeData, afterData, { resolveFile, warn, blockRevision })
+  let { touched, content, postContent } = await buildPageBlockUpdate(pageData, blockId, beforeData, afterData, { resolveFile, warn, blockRevision })
   if (!touched)
     return 'skipped'
+
+  const isPage = target.collection === 'pages' || target.collection === 'published'
+  // A custom post type page keeps its post bindings (type, canonical, entry
+  // fields) inline on its instances. The library definition has none, so bind
+  // the page again as the page editor and publishing do; otherwise the draft
+  // loses them and never matches its published copy again.
+  if (isPage && pageData.post === true && pageData.postType?.enabled === true) {
+    const { preparePostTypePage } = await import('./cmsPostTypes.mjs')
+    try {
+      const prepared = preparePostTypePage({ ...pageData, content, postContent }, target.docId)
+      content = prepared.content
+      postContent = prepared.postContent
+    }
+    catch (error) {
+      warn(`Custom post type bindings could not be reapplied to ${target.path}: ${error?.message || error}`)
+    }
+  }
 
   const update = {}
   if (Array.isArray(pageData.content))
     update.content = content
   if (Array.isArray(pageData.postContent))
     update.postContent = postContent
-  const isPage = target.collection === 'pages' || target.collection === 'published'
   if (isPage)
     update.version = getNextVersion(pageData.version)
   transaction.update(docRef, update)
