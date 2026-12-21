@@ -28,15 +28,19 @@ Body: `{{#for post in source("postDoc")}}{{{#renderBlocks {"field":"post"} }}}{{
 
 Edit listing metadata from Post Details. Invalid post-type page drafts keep
 their unpublished badge and remain accessible in preview and history;
-publishing still reports the validation error.
+publishing still reports the validation error. Publish the defining
+index/detail page first. In the entry editor, **Publish Now** uses the
+current time; the date picker is for **Schedule Publish**.
 For new posts, enable a post type on
 an index/detail page and choose Post or Event. Only enabled pages get a
 content tab; there is no standalone Posts tab. Draft `postType.legacyPostIds`
 can list existing copied-layout entries in that tab without converting them
 or changing public URLs. Test all index and detail routes before publishing
 the conversion. Use Event Details → Registration to set the method, questions
-for the current event, and payment settings. Pricing is not a form field:
-use Tickets & Pricing to enter one amount with a total ticket limit or
+for the current event, and ticket settings. Free registration has a
+**Tickets** tab with a required total capacity and no payment settings.
+Pricing is not a form field: for paid registration, use **Tickets & Pricing**
+to enter one amount with a total ticket limit or
 named tiers with amounts and individual limits. No Stripe catalog product
 or price is selected. Choose **Per order** or **Per attendee** for each
 question. On the detail layout, use a normal block with the

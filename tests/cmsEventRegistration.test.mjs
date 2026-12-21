@@ -84,14 +84,24 @@ test('event ticket amounts convert exactly without accepting malformed prices or
 
 test('events sharing a post type can require different questions', () => {
   const event = { postTypeId: 'events', event: {} }
-  const dinner = { ...event, eventRegistration: { mode: 'free', fields: registrationStarterFields() } }
-  const workshop = { ...event, eventRegistration: { mode: 'free', fields: registrationStarterFields() } }
+  const dinner = { ...event, eventRegistration: { mode: 'free', fields: registrationStarterFields(), maxTickets: 40 } }
+  const workshop = { ...event, eventRegistration: { mode: 'free', fields: registrationStarterFields(), maxTickets: 12 } }
   dinner.eventRegistration.fields.push({ id: 'meal', label: 'Meal preference', type: 'select', options: ['Vegetarian', 'Other'] })
   assert.equal(eventRegistrationProblem(dinner), '')
   assert.equal(eventRegistrationProblem(workshop), '')
   assert.equal(workshop.eventRegistration.fields[0].scope, 'order')
   assert.deepEqual(workshop.eventRegistration.fields.map(field => field.id), ['name', 'email'])
   assert.match(eventRegistrationProblem({ ...event, eventRegistration: { mode: 'free' } }), /Add 1–20 fields/)
+})
+
+test('free events require a whole-number capacity and no Stripe account or price', () => {
+  const event = { type: 'event', eventRegistration: { mode: 'free', fields: registrationStarterFields() } }
+  for (const maxTickets of [undefined, null, 0, -1, 1.5, '10', 100001]) {
+    event.eventRegistration.maxTickets = maxTickets
+    assert.match(eventRegistrationProblem(event), /total ticket limit/)
+  }
+  event.eventRegistration.maxTickets = 1
+  assert.equal(eventRegistrationProblem(event), '')
 })
 
 test('dropdown fields require usable unique choices and starter fields are independent', () => {

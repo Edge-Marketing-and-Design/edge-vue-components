@@ -2,7 +2,7 @@
 import { ArrowLeft, CalendarClock, CalendarDays, Eye, FileText, History, Loader2, Plus, Save, Settings2, Trash2 } from 'lucide-vue-next'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
-import { buildPostTypeFields, buildTypedPost, getPostPath, postTypeSchema, preparePostTypePage, setPostPath, withPostProjection } from '../../lib/cmsPostTypes'
+import { buildPostTypeFields, buildTypedPost, getPostPath, postTypeSchema, preparePostTypePage, setPostPath, validateTypedPostMetadata, withPostProjection } from '../../lib/cmsPostTypes'
 import { buildCmsPostLiveUrl } from '../../lib/cmsPostRoutes'
 import { buildPostEntryPreviewBlock, postEntryPreviewRows } from '../../lib/cmsPostEntryPreview'
 import { normalizePostEvent, postEventPublishProblem } from '../../lib/cmsPostEvents.mjs'
@@ -238,20 +238,24 @@ const publish = (at = null) => run(async () => {
   if (!post || unsaved.value)
     throw new Error('Save your changes before publishing.')
   const payload = withPostProjection(buildTypedPost({ page, pageId: props.definition.id, post, previous: post, forPublication: true }), page)
-  const publishTime = at || new Date(schedule.value).toISOString()
+  const publishTime = at || new Date().toISOString()
   const blocked = eventRegistrationProblem(payload) || postEventPublishProblem(payload, Date.parse(publishTime))
   if (blocked)
     throw new Error(blocked)
   payload.publishedAt = publishTime
   payload.doc_created_at = Date.parse(publishTime)
-  const { validateTypedPostMetadata } = await import('../../lib/cmsPostTypes')
   validateTypedPostMetadata(payload, { orgId: edgeGlobal.edgeState.currentOrganization, siteId: props.site, postId: post.docId })
   delete payload.publishAt
   delete payload.publishAtTimezone
-  const result = await edgeFirebase.storeDoc(`${base.value}/published_posts`, payload, post.docId)
+  delete payload.publishAtError
+  const result = await edgeFirebase.storeDoc(`${base.value}/published_posts`, { ...payload, docId: post.docId })
   if (result?.success === false)
     throw new Error(result.message || 'Publishing failed.')
-  await edgeFirebase.changeDoc(path.value, post.docId, { publishedAt: payload.publishedAt, doc_created_at: payload.doc_created_at, publishAt: '', publishAtTimezone: '' })
+  const draft = await edgeFirebase.changeDoc(path.value, post.docId, { publishedAt: payload.publishedAt, doc_created_at: payload.doc_created_at, publishAt: '', publishAtTimezone: '', publishAtError: '' })
+  if (draft?.success === false)
+    throw new Error(draft.message || 'The live post was updated, but the draft could not be updated.')
+  schedule.value = localDateInput(publishTime)
+  publishOpen.value = false
 },
 )
 const unpublish = () => run(async () => {
@@ -358,15 +362,32 @@ const restoreValues = snapshot => run(async () => {
 )
 
 const published = computed(() => snapshots.value[selected.value])
+const orderedPostKeys = value => Array.isArray(value)
+  ? value.map(orderedPostKeys)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, orderedPostKeys(value[key])]))
+    : value
 const status = computed(() => {
   if (!published.value)
     return 'Unpublished'
   const compare = (post) => {
     const result = { ...post }
-    for (const key of ['publishedAt', 'doc_created_at', 'last_updated', 'uid', 'publishAt', 'publishAtTimezone', 'postTypeProjection']) delete result[key]
-    return JSON.stringify(Object.fromEntries(Object.entries(result).sort(([a], [b]) => a.localeCompare(b))))
+    for (const key of ['docId', 'publishedAt', 'doc_created_at', 'last_updated', 'uid', 'publishAt', 'publishAtTimezone', 'publishAtError', 'postTypeProjection']) delete result[key]
+    return JSON.stringify(orderedPostKeys(result))
   }
-  return compare(sourcePost.value || {}) === compare(published.value) ? 'Published' : 'Published (Unpublished Changes)'
+  const page = publishedPages.value[props.definition.id]
+  const post = sourcePost.value
+  if (page && post) {
+    try {
+      const publicDraft = buildTypedPost({ page, pageId: props.definition.id, post, previous: post, forPublication: true })
+      if (compare(publicDraft) === compare(published.value))
+        return 'Published'
+    }
+    catch {
+      // A draft that cannot publish against the live detail layout is not in sync.
+    }
+  }
+  return 'Published (Unpublished Changes)'
 },
 )
 const publicationStatus = computed(() => ({
@@ -584,7 +605,7 @@ const liveUrl = computed(() => {
     </AlertDialog>
     <Dialog v-model:open="publishOpen">
       <DialogContent class="max-h-[85vh] max-w-lg overflow-y-auto">
-        <DialogHeader><DialogTitle>Publishing</DialogTitle><DialogDescription>Publish now, choose a publication date, or schedule this entry.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Publishing</DialogTitle><DialogDescription>Publish this entry immediately or schedule it for later.</DialogDescription></DialogHeader>
         <edge-cms-post-publishing v-model="schedule" :status="publicationStatus" :last-published="published?.publishedAt ? new Date(published.publishedAt).toLocaleString() : 'Never'" :scheduled-at="sourcePost?.publishAt || ''" :scheduled-label="sourcePost?.publishAt ? new Date(sourcePost.publishAt).toLocaleString() : ''" :busy="saving" :unsaved="unsaved" :is-new="!sourcePost" :schedule-blocked-reason="postEventPublishProblem(sourcePost, Date.parse(schedule))" :error="error || sourcePost?.publishAtError || ''" @publish="publish()" @schedule="schedulePost" @unpublish="unpublish" @clear="clearSchedule" />
       </DialogContent>
     </Dialog>
