@@ -6185,7 +6185,15 @@ const startEventPayment = async (orgId, data) => {
   const { stripe, config } = await eventStripeClient(orgId, order)
   if (!config.publishableKey)
     throw new HttpsError('failed-precondition', 'This event can’t take payments yet. Its Stripe account needs a publishable key.')
-  const payment = (current, session) => ({ ...eventOrderView(current), clientSecret: session.client_secret, publishableKey: config.publishableKey })
+  const confirmationUrl = new URL(order.eventUrl)
+  const eventPath = confirmationUrl.pathname.replace(/\/+$/, '')
+  confirmationUrl.pathname = `${eventPath}/registration/${order.orderId}/confirmation/`
+  const returnUrl = confirmationUrl.href
+  const payment = (current, session) => {
+    if (session.return_url !== returnUrl)
+      throw new HttpsError('failed-precondition', 'This checkout has an outdated return address. Cancel and restart registration from the event page.')
+    return { ...eventOrderView(current), clientSecret: session.client_secret, publishableKey: config.publishableKey, returnUrl }
+  }
   if (order.checkoutSessionId) {
     const session = await askStripeForPayment(stripe.checkout.sessions.retrieve(order.checkoutSessionId))
     if (session.status === 'open')
@@ -6217,7 +6225,7 @@ const startEventPayment = async (orgId, data) => {
       quantity: ticket.quantity,
     })),
     expires_at: Math.floor(holdExpiresAt / 1000),
-    return_url: `${new URL(order.eventUrl).origin}/register/${order.orderId}/confirmation/`,
+    return_url: returnUrl,
     ...(email ? { customer_email: email } : {}),
     client_reference_id: order.orderId,
     metadata: {

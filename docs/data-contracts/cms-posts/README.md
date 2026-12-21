@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-18, ticket settlement holds and post-type publish badges; post list metadata remains unchanged
+Last verified: 2026-12-21, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -235,7 +235,11 @@ timeout. After a session is attached, neither the hold nor the order
 expires locally: Stripe must confirm payment, expiration, or failure.
 Answers are saved at
 each step. Payment uses Stripe embedded checkout, so the account needs a
-publishable key. Only confirmed orders reach the Inbox, with `tickets` (label
+publishable key. The Hub builds Stripe's return URL under the saved,
+validated event path: `<eventPath>/registration/<orderId>/confirmation/`.
+The `startPayment` response includes that `returnUrl` only when it matches
+the Checkout Session's configured destination. Only confirmed orders reach
+the Inbox, with `tickets` (label
 and quantity) and, per attendee, `ticketLabel`. When the selected Stripe account is in sandbox
 mode, published paid events use its sandbox keys: those orders have separate
 ticket counts and `data.sandbox: true` in the Inbox. Each order stays in

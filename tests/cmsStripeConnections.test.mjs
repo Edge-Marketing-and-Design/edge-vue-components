@@ -122,7 +122,7 @@ const fixture = () => {
             create: async (payload) => {
               const id = `cs_event_${checkout.length + 1}`
               checkout.push({ id, payload })
-              const session = { id, key, status: 'open', payment_status: 'unpaid', client_secret: `${id}_secret`, amount_total: payload.line_items.reduce((sum, item) => sum + item.price_data.unit_amount * item.quantity, 0), currency: payload.line_items[0].price_data.currency }
+              const session = { id, key, status: 'open', payment_status: 'unpaid', client_secret: `${id}_secret`, return_url: payload.return_url, amount_total: payload.line_items.reduce((sum, item) => sum + item.price_data.unit_amount * item.quantity, 0), currency: payload.line_items[0].price_data.currency }
               sessions.set(id, session)
               return session
             },
@@ -395,11 +395,14 @@ test('a mixed order walks each step, charges Hub prices, and reaches the Inbox o
   const { payload } = checkout[0]
   assert.equal(payload.ui_mode, 'embedded')
   assert.deepEqual(payload.line_items.map(item => [item.price_data.unit_amount, item.quantity]), [[2500, 2], [4019, 1]])
-  assert.equal(payload.return_url, `https://registration.example.com/register/${draft.orderId}/confirmation/`)
+  assert.equal(payload.return_url, `https://registration.example.com/events/community/registration/${draft.orderId}/confirmation/`)
+  assert.equal(payment.returnUrl, payload.return_url)
   assert.equal(payload.customer_email, buyer.email)
   assert.ok(payload.expires_at * 1000 - Date.now() > 30 * 60 * 1000)
   assert.doesNotMatch(JSON.stringify(payload.metadata), /buyer@|Demo Buyer/)
-  assert.equal((await order('startPayment', key)).clientSecret, 'cs_event_1_secret', 'a refresh reuses the checkout')
+  const resumed = await order('startPayment', key)
+  assert.equal(resumed.clientSecret, 'cs_event_1_secret', 'a refresh reuses the checkout')
+  assert.equal(resumed.returnUrl, payload.return_url)
   assert.equal(checkout.length, 1)
   const live = { secret: liveA.webhookSecret, livemode: true }
   await stripeEvent(0, { ...live, ...paidComplete, amount_total: 10 })
@@ -417,6 +420,23 @@ test('a mixed order walks each step, charges Hub prices, and reaches the Inbox o
   assert.equal(eventMail.length, 1)
   assert.equal(effects.length, 0, 'never grants site membership')
   await assert.rejects(start('paid', [{ tierId: 'general', quantity: 1 }], '000000000002'), { code: 'resource-exhausted', message: 'General is sold out.' })
+})
+
+test('checkout preserves a folder-nested event path and refuses a stale top-level return address', async () => {
+  const { add, order, sessions, checkout } = fixture()
+  await add(acctA)
+  const draft = await order('create', {
+    postId: 'paid', tickets: [{ quantity: 1 }], requestId: '00000000-0000-0000-0000-000000000001',
+    eventUrl: 'https://registration.example.com/conference/events/community/?campaign=example#tickets',
+  })
+  const key = { orderId: draft.orderId, orderSecret: draft.orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  const payment = await order('startPayment', key)
+  const expected = `https://registration.example.com/conference/events/community/registration/${draft.orderId}/confirmation/`
+  assert.equal(payment.returnUrl, expected)
+  assert.equal(checkout[0].payload.return_url, expected)
+  sessions.get(checkout[0].id).return_url = `https://registration.example.com/register/${draft.orderId}/confirmation/`
+  await assert.rejects(order('startPayment', key), { code: 'failed-precondition', message: /outdated return address/ })
 })
 
 test('seats are held for 15 minutes, then go back on sale without any cleanup job', async () => {

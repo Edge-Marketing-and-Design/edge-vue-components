@@ -140,6 +140,8 @@ settles the hold, even if the timer has ended. If
 the event collects attendee details, verify that the confirmed order
 shows one group of answers per ticket in the Inbox.
 The standard Contact Form test does not test payment fulfillment.
+Test one event under a folder: Stripe must return to the confirmation
+step beneath that event's own URL, not to a site-root registration page.
 
 1. **HTTPS and forwarding** (`post.https`, `post.robots-sitemap`):
    `node edge/skills/edge-site-launch/scripts/check-live.mjs --domain
