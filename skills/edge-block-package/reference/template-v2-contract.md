@@ -106,6 +106,10 @@ change a source path or embed sample values to enable this preview behavior.
 
 ## Input mapping
 
+In event Detail layouts, registration helper attributes are markup hooks,
+not schema inputs. Ticket amounts, capacity and registration questions come
+from the published event, not from the block's editable values.
+
 Use these classifications:
 
 - fixed structural copy: keep literal in the template;

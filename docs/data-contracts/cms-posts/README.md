@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-21, built-in registration override, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
+Last verified: 2026-12-21, registration HTML helpers, ticket settlement holds, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -194,12 +194,11 @@ Each Hub lists the tests in its own checkout under "This Hub". Shared:
 
 ## Event registration
 
-To place registration, open an event post type's Detail layout and select
-**Registration → Event Registration** in the block picker. This built-in
-override works across organizations and themes without a library block
-or release. It is not in Quick Picks. The inline block provides a disabled
-sample in the Hub; the public renderer uses the current event's registration
-settings. It has no event-specific inputs or library identity.
+Registration placement uses a normal Detail block with the
+`data-cms-registration` helper hooks. The block controls the markup and
+styling; the event controls prices, capacity, and questions. There is no
+built-in picker entry or required Vue override. See the event registration
+helper handoff for the exact attributes.
 
 Both editors keep title, slug, preview text, tags, type, and featured image
 in **Post Details**, leaving the main canvas for content. Event posts also

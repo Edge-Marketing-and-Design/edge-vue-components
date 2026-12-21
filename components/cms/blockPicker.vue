@@ -4,10 +4,8 @@ import { prepareCmsTemplateV2PickedBlock } from '../../composables/useCmsTemplat
 import { applyLibraryBlockIdentity } from '../../lib/cmsPickedBlock'
 import { pickerTagOptions } from '../../lib/cmsBlockTags'
 import { useCmsBlockTagList } from '../../composables/useCmsBlockTagList'
-import { EVENT_REGISTRATION_BLOCK_TAG, createEventRegistrationBlock, isEventRegistrationPickerBlock } from '../../lib/cmsEventRegistrationBlock.mjs'
 
 const props = defineProps({
-  allowEventRegistration: Boolean,
   blockOverride: {
     type: Object,
     default: null,
@@ -49,7 +47,6 @@ const SHARED_PICKER_STATE = reactive({
     theme: null,
     viewportMode: 'auto',
     allowedTypes: [],
-    allowEventRegistration: false,
     renderContext: null,
   },
   blocksLoaded: [],
@@ -95,7 +92,6 @@ const activeProps = computed(() => {
     theme: props.theme,
     viewportMode: props.viewportMode,
     allowedTypes: props.allowedTypes,
-    allowEventRegistration: props.allowEventRegistration,
     renderContext: props.renderContext,
   }
 })
@@ -104,7 +100,7 @@ const themeId = computed(() => {
   const siteId = activeProps.value.siteId
   if (!siteId)
     return null
-  const site = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites`]?.[siteId]
+  const site = edgeFirebase.data?.[`${edgeGlobal.edgeState.organizationDocPath}/sites`][siteId]
   return site?.theme || null
 })
 
@@ -194,7 +190,7 @@ const blocks = computed(() => {
       return blockTypes.some(type => allowedTypes.includes(type))
     })
   }
-  return activeProps.value.allowEventRegistration ? [...blocks, createEventRegistrationBlock()] : blocks
+  return blocks
 })
 
 const filteredBlocks = computed(() => {
@@ -307,7 +303,6 @@ const openPicker = () => {
       theme: props.theme,
       viewportMode: props.viewportMode,
       allowedTypes: props.allowedTypes,
-      allowEventRegistration: props.allowEventRegistration,
       renderContext: props.renderContext,
     }
     if (!SHARED_PICKER_STATE.hostId)
@@ -346,10 +341,7 @@ const chooseBlock = (block) => {
       }
     }
   }
-  if (isEventRegistrationPickerBlock(block))
-    delete blockModelData.docId
-  else
-    applyLibraryBlockIdentity(blockModelData, block)
+  applyLibraryBlockIdentity(blockModelData, block)
   delete blockModelData.previewType
   prepareCmsTemplateV2PickedBlock(blockModelData)
   console.log('Chosen block:', blockModelData)
@@ -378,12 +370,7 @@ const blockLoaded = (isLoading, index) => {
 // Quick Picks first (the picker opens on it); with an organization tag list,
 // the listed tags blocks carry, in list order.
 const blockTagList = useCmsBlockTagList()
-const getTagsFromBlocks = computed(() => {
-  const tags = pickerTagOptions(blockTagList.value, blocks.value)
-  if (activeProps.value.allowEventRegistration && !tags.some(tag => tag.name === EVENT_REGISTRATION_BLOCK_TAG))
-    return [...tags, { name: EVENT_REGISTRATION_BLOCK_TAG, title: EVENT_REGISTRATION_BLOCK_TAG }]
-  return tags
-})
+const getTagsFromBlocks = computed(() => pickerTagOptions(blockTagList.value, blocks.value))
 
 const hasActiveFilters = computed(() => pickerState.value.selectedTags.length > 0)
 

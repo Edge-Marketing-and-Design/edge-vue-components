@@ -39,10 +39,9 @@ for the current event, and payment settings. Pricing is not a form field:
 use Tickets & Pricing to enter one amount with a total ticket limit or
 named tiers with amounts and individual limits. No Stripe catalog product
 or price is selected. Choose **Per order** or **Per attendee** for each
-question. Place the Hub's built-in **Event Registration** override from the
-**Registration** picker tag on the event type's Detail layout. Do not create
-or release an organization library block for it or add a normal contact form
-for registration. The renderer reads `eventRegistration.fields` from
+question. On the detail layout, use a normal block with the
+`data-cms-registration` helper hooks and the site's own styling. Do not use
+contact-form hooks for registration. The renderer reads `eventRegistration.fields` from
 the canonical post; it is not index metadata and is not a generic custom field.
 External registration links remain valid. Do not
 render a normal contact form as a paid registration or infer payment from

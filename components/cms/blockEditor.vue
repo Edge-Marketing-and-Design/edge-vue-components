@@ -7197,6 +7197,7 @@ const exportCurrentBlock = async () => {
                       <div><code>.cms-form-required</code> or <code>[data-cms-required=&quot;true&quot;]</code>: required field markers.</div>
                       <div><code>.cms-form-submit</code> or <code>[data-cms-form-submit]</code>: submit button.</div>
                       <div><code>.cms-form-message</code> or <code>[data-cms-form-message]</code>: status/error message container.</div>
+                      <div><strong>Event registration:</strong> use <code>[data-cms-registration]</code> on a normal event Detail block. Use <code>data-cms-registration-form</code>, not <code>data-cms-form</code>. The registration renderer wires the ticket controls to the event's settings. Keep the editor preview inert.</div>
                     </div>
                   </section>
 
