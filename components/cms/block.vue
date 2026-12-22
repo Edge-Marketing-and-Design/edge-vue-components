@@ -2456,6 +2456,28 @@ const updateBlockContent = async () => {
   }
 }
 
+const postContentOpen = ref(false)
+const standalonePostContent = computed(() => {
+  if (!props.allowPostContent)
+    return null
+  const fields = Object.entries(props.contentEditorAdapter?.schema || {})
+  if (fields.length === 1 && fields[0][1]?.type === 'postContent') {
+    const [name, field] = fields[0]
+    return { name, label: field.label || 'Post Content' }
+  }
+  return null
+})
+const applyStandalonePostContent = (layout) => {
+  const field = standalonePostContent.value?.name
+  if (field) {
+    modelValue.value = {
+      ...modelValue.value,
+      values: { ...props.contentEditorAdapter.values, [field]: layout },
+    }
+  }
+  postContentOpen.value = false
+}
+
 const openEditor = async (event, options = {}) => {
   const allowPreviewFieldEditor = options?.allowPreviewFieldEditor === true && canShowPreviewContentControl.value
   if (!canOpenFieldEditor.value && !allowPreviewFieldEditor)
@@ -2477,6 +2499,10 @@ const openEditor = async (event, options = {}) => {
     if (!shouldSuppressClick) {
       return
     }
+  }
+  if (standalonePostContent.value) {
+    postContentOpen.value = true
+    return
   }
   let blockData = null
   if (props.contentEditorAdapter) {
@@ -2979,7 +3005,7 @@ const getTagsFromPosts = computed(() => {
       @focusout="previewToolbarFocused = $event.currentTarget.contains($event.relatedTarget)"
       @click.capture="openEditor($event)"
     >
-      <slot v-if="canShowPreviewToolbar" name="preview-edit-header" :open-editor="openPreviewFieldEditor" />
+      <slot v-if="canShowPreviewToolbar" name="preview-edit-header" :open-editor="openPreviewFieldEditor" :post-content="!!standalonePostContent" />
       <!-- Content -->
       <div class="relative z-0" :class="props.editMode && props.overrideClicksInEditMode ? 'pointer-events-none' : ''">
         <edge-cms-block-api :draft-post-preview="props.draftPostPreview" :site-id="props.siteId" :route-last-segment="props.routeLastSegment" :theme="props.theme" :content="displayRenderBlock.content" :template-version="displayRenderBlock.templateVersion" :template="displayRenderBlock.template" :schema="displayRenderBlock.schema" :data-sources="displayRenderBlock.dataSources" :values="displayRenderBlock.values" :meta="displayRenderBlock.meta" :viewport-mode="props.viewportMode" :render-context="effectiveRenderContext" :standalone-preview="props.standalonePreview" :preview-auth-logged-in="props.previewAuthLoggedIn" />
@@ -3117,6 +3143,19 @@ const getTagsFromPosts = computed(() => {
       </DialogContent>
     </edge-shad-dialog>
 
+    <Dialog v-if="standalonePostContent" v-model:open="postContentOpen">
+      <DialogContent class="flex max-h-[90dvh] w-11/12 flex-col sm:max-w-5xl">
+        <edge-cms-post-content-editor
+          v-if="postContentOpen"
+          :label="standalonePostContent.label"
+          :model-value="props.contentEditorAdapter.values[standalonePostContent.name]"
+          :site="props.siteId"
+          :theme="props.theme"
+          @apply="applyStandalonePostContent"
+          @cancel="postContentOpen = false"
+        />
+      </DialogContent>
+    </Dialog>
     <Sheet v-model:open="state.open">
       <edge-cms-block-sheet-content
         v-if="state.afterLoad"

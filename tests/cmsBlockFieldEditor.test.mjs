@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
 import { buildCmsBlockEditorDraftValues } from '../composables/useCmsBlockEditorModel.js'
 
@@ -67,21 +67,22 @@ test('shared editor opens an adapter draft without loading or modifying the page
   const clone = value => JSON.parse(JSON.stringify(value))
   const modelValue = { value: { templateVersion: 2, template: '<h1>{{ pageHeading }}</h1>', values: { pageHeading: 'Page-owned default' }, blockUpdatedAt: 'unchanged' } }
   const state = reactive({})
-  const props = {
+  const props = reactive({
     editMode: false,
     contentEditorAdapter: {
       schema: { 'person.headline': { type: 'text', label: 'Headline', value: '' } },
       values: { 'person.headline': 'Entry-owned heading' },
       preview: values => ({ values: { cmsPost: [{ headline: values['person.headline'] }] }, renderContext: { headline: values['person.headline'] } }),
     },
-  }
+  })
   const normalizers = source.slice(source.indexOf('const normalizeTemplateV2SchemaItem ='), source.indexOf('const buildMetaFromTemplateV2DataSourceControls ='))
   const defaults = source.slice(source.indexOf('const collectTemplateV2SchemaDefaults ='), source.indexOf('const buildUpdatedBlockDocFromContent ='))
-  const opening = source.slice(source.indexOf('const openEditor ='), source.indexOf('const getAuthoredFieldMeta ='))
+  const opening = source.slice(source.indexOf('const postContentOpen ='), source.indexOf('const getAuthoredFieldMeta ='))
   const saving = source.slice(source.indexOf('const save ='), source.indexOf('watch(siteAllowsSelfRegistration,'))
   const preview = source.slice(source.indexOf('const fieldEditorPreviewBlock ='), source.indexOf('const isSingleRichtextOnlyFieldEditor ='))
-  const editor = runInNewContext(`${normalizers}; ${defaults}; ${opening}; ${saving}; ${preview}; ({ openEditor, openPreviewFieldEditor, save, fieldEditorPreviewBlock })`, {
+  const editor = runInNewContext(`${normalizers}; ${defaults}; ${opening}; ${saving}; ${preview}; ({ openEditor, openPreviewFieldEditor, save, fieldEditorPreviewBlock, postContentOpen, applyStandalonePostContent })`, {
     computed,
+    ref,
     props,
     state,
     modelValue,
@@ -123,6 +124,25 @@ test('shared editor opens an adapter draft without loading or modifying the page
   assert.equal(state.open, false)
   assert.equal(modelValue.value.values['person.headline'], 'Save this entry value')
   assert.equal(props.contentEditorAdapter.values['person.headline'], 'Entry-owned heading', 'Save emits detached values rather than mutating adapter input')
+
+  props.allowPostContent = true
+  props.contentEditorAdapter = {
+    schema: { articleLayout: { type: 'postContent' } },
+    values: { articleLayout: { content: [], structure: [] } },
+  }
+  await editor.openPreviewFieldEditor()
+  assert.equal(editor.postContentOpen.value, true, 'A standalone article opens its block editor directly')
+  assert.equal(state.open, false, 'The generic fields dialog stays closed')
+  const articleLayout = { content: [{ id: 'article', content: '<p>Article</p>' }], structure: [{ columns: [{ blocks: ['article'] }] }] }
+  editor.applyStandalonePostContent(articleLayout)
+  assert.equal(editor.postContentOpen.value, false)
+  assert.equal(modelValue.value.values.articleLayout, articleLayout)
+  assert.equal(props.contentEditorAdapter.values.articleLayout.content.length, 0, 'Applying emits values without editing the adapter input')
+
+  props.contentEditorAdapter.schema.heading = { type: 'text' }
+  await editor.openPreviewFieldEditor()
+  assert.equal(state.open, true, 'Mixed fields still open the normal fields editor')
+  assert.equal(editor.postContentOpen.value, false)
 })
 
 test('custom launch controls replace only the default toolbar and open the same editor', () => {

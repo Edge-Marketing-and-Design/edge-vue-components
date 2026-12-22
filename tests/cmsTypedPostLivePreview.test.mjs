@@ -99,7 +99,7 @@ test('custom post blocks have a labelled edit header outside the preview', () =>
   const block = walk(descriptor.template.ast, node => node.tag === 'edge-cms-block')
   const launcher = walk(block, node => node.tag === 'template' && node.props?.some(prop => prop.name === 'slot' && prop.arg?.content === 'preview-edit-header'))
   assert.ok(launcher, 'The custom-post control replaces the shared default toolbar')
-  assert.ok(launcher.props.some(prop => prop.name === 'slot' && prop.exp?.content === '{ openEditor }'))
+  assert.ok(launcher.props.some(prop => prop.name === 'slot' && prop.exp?.content === '{ openEditor, postContent }'))
   const button = walk(launcher, node => node.tag === 'button')
   assert.ok(button.props.some(prop => prop.name === 'on' && prop.arg?.content === 'click' && prop.exp?.content === 'openEditor'))
   const classes = button.props.find(prop => prop.name === 'class').value.content
@@ -107,6 +107,6 @@ test('custom post blocks have a labelled edit header outside the preview', () =>
   assert.match(launcher.loc.source, /pageBlock\(id\)\?\.name/)
   assert.ok(blockSource.indexOf('name="preview-edit-header"') < blockSource.indexOf('<!-- Content -->'))
   assert.doesNotMatch(classes, /opacity-0|group-hover|cursor-grab/)
-  assert.match(button.loc.source, />\s*Edit content\s*<\/button>/)
+  assert.match(button.loc.source, /postContent \? 'Edit article blocks' : 'Edit content'/)
   assert.doesNotMatch(launcher.loc.source, /previewToolbarStyle|startPreviewToolbarDrag|pointerenter|pointerdown/)
 })

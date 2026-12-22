@@ -408,7 +408,9 @@ A marked detail block can expose a `postContent` input under a semantic field
 key such as `articleLayout`. Its value is `{ content, structure }`, the article's
 block snapshots and rows using the same layout shape as a standard post.
 The field starts empty. Editors can add Post blocks, configure their values,
-move them and remove them without editing the defining page. Nested Post
+move them and remove them without editing the defining page. A block with a
+single Post Content input opens the article editor directly. Blocks with
+additional fields use the standard field editor. Nested Post
 Content inputs are unsupported. Changes to these blocks are staged until the
 post is saved.
 

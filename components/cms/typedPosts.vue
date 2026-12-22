@@ -519,11 +519,11 @@ const liveUrl = computed(() => {
                     :allow-richtext-article-tools="true"
                     @update:model-value="value => applyPostBlockFields(id, value, slot.workingDoc)"
                   >
-                    <template #preview-edit-header="{ openEditor }">
+                    <template #preview-edit-header="{ openEditor, postContent }">
                       <div v-if="blockFields(id).length" data-cms-block-control class="relative z-10 flex min-h-12 items-center justify-between gap-3 border-b border-border bg-background px-3 py-2">
                         <span class="min-w-0 text-sm font-medium leading-tight">{{ pageBlock(id)?.name || 'Post content' }}</span>
-                        <button type="button" class="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :aria-label="`Edit ${pageBlock(id)?.name || 'post block'} content`" @click.stop.prevent="openEditor">
-                          Edit content
+                        <button type="button" class="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :aria-label="postContent ? 'Edit article blocks' : `Edit ${pageBlock(id)?.name || 'post block'} content`" @click.stop.prevent="openEditor">
+                          {{ postContent ? 'Edit article blocks' : 'Edit content' }}
                         </button>
                       </div>
                     </template>
