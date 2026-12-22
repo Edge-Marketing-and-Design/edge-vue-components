@@ -156,6 +156,7 @@ const v2SchemaTypeOptions = [
   { name: 'array', title: 'Array' },
   { name: 'option', title: 'Select' },
   { name: 'publication', title: 'Publication' },
+  { name: 'postContent', title: 'Post Content' },
 ]
 const v2ArrayItemSchemaTypeOptions = [
   { name: 'text', title: 'Text' },
@@ -480,10 +481,11 @@ const dataSourceWizardStepItems = [
   { step: 4, title: 'Controls' },
   { step: 5, title: 'Review' },
 ]
+const postContentSnippet = field => '{{{#renderBlocks ' + JSON.stringify({ field: field || 'articleLayout' }) + ' }}}'
 const getTemplateV2SchemaWizardSteps = (entry) => {
   const type = getTemplateV2SchemaEditorType(entry)
   const steps = [{ step: 1, title: 'Field' }]
-  if (!['array', 'video', 'publication'].includes(type))
+  if (!['array', 'video', 'publication', 'postContent'].includes(type))
     steps.push({ step: 2, title: 'Default' })
   if (['array', 'image', 'video', 'richtext', 'publication', 'option'].includes(type))
     steps.push({ step: 3, title: 'Settings' })
@@ -1087,6 +1089,8 @@ const normalizeTemplateV2SchemaConfig = (field, config) => {
     normalized.label = titleFromKey(field)
   if (normalized.type === 'option')
     ensureTemplateV2SchemaOption(normalized)
+  if (normalized.type === 'postContent')
+    delete normalized.value
   return normalized
 }
 
@@ -1407,6 +1411,8 @@ const updateTemplateV2SchemaType = (entry, value) => {
     ensureTemplateV2SchemaOption(entry)
   else
     delete entry.option
+  if (entry.type === 'postContent')
+    delete entry.value
   if (entry.type !== 'array')
     delete entry.schema
   if (entry.type !== 'publication')
@@ -4019,7 +4025,7 @@ const exportCurrentBlock = async () => {
                           @update:model-value="updateTemplateV2JsonSubfield(schemaItem.entry, 'value', $event, `schemaDefault-${schemaItem.field}`, getTemplateV2SchemaDefaultFallback(schemaItem.entry))"
                         />
                         <edge-shad-input
-                          v-else-if="schemaItem.entry.type !== 'array'"
+                          v-else-if="!['array', 'postContent'].includes(schemaItem.entry.type)"
                           v-model="schemaItem.entry.value"
                           :name="`schemaDefault-${schemaItem.field}`"
                           label="Default Value"
@@ -4352,7 +4358,13 @@ const exportCurrentBlock = async () => {
                       />
                     </div>
                     <div class="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
-                      The field key is the token name used in the template, for example <code>{{ state.schemaWizardDraft.field || 'heading' }}</code>.
+                      <template v-if="state.schemaWizardDraft.entry.type === 'postContent'">
+                        Add this input to an editable custom post detail block. Render the article with
+                        <code>{{ postContentSnippet(state.schemaWizardDraft.field) }}</code>.
+                      </template>
+                      <template v-else>
+                        The field key is the token name used in the template, for example <code>{{ state.schemaWizardDraft.field || 'heading' }}</code>.
+                      </template>
                     </div>
                     <edge-shad-button
                       v-if="state.schemaWizardMode === 'edit'"

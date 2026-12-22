@@ -2,6 +2,7 @@
 import { ArrowDown, ArrowLeft, ArrowUp, Download, ExternalLink, FileCheck, FileCog, FileDown, FileMinus2, FilePen, FileUp, FileWarning, FileX, Globe2, History, Loader2, Maximize2, MessageSquare, Monitor, MoreHorizontal, PanelTop, RotateCcw, Smartphone, Sparkles, Tablet, UploadCloud } from 'lucide-vue-next'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
+import { cmsRowLayouts, createCmsLayoutColumns, getCmsRowLayoutLabel } from '../../lib/cmsRowLayouts'
 import { buildPostEntryPreviewBlock } from '../../lib/cmsPostEntryPreview'
 import { preparePostTypePage } from '../../lib/cmsPostTypes'
 import { preparePostTypePageForEditor } from '../../lib/cmsPostPageEditor.mjs'
@@ -113,16 +114,6 @@ const state = reactive({
       marginBottom: 0,
       marginLeft: 0,
     },
-  },
-  addRowPopoverOpen: {
-    listTop: false,
-    listEmpty: false,
-    listBottom: false,
-    listBetween: {},
-    postTop: false,
-    postEmpty: false,
-    postBottom: false,
-    postBetween: {},
   },
   routeLastSegmentDialogOpen: false,
   routeLastSegmentDraft: '',
@@ -428,36 +419,7 @@ const normalizeForCompare = (value) => {
 const stableSerialize = value => JSON.stringify(normalizeForCompare(value))
 const areEqualNormalized = (a, b) => stableSerialize(a) === stableSerialize(b)
 
-const layoutLabel = (spans) => {
-  const key = spans.join('-')
-  const map = {
-    '6': 'Single column',
-    '1-5': 'Narrow left, wide right',
-    '2-4': 'Slim left, large right',
-    '3-3': 'Two equal columns',
-    '4-2': 'Large left, slim right',
-    '5-1': 'Wide left, narrow right',
-  }
-  return map[key] || spans.join(' / ')
-}
-
-const LAYOUT_OPTIONS = [
-  { spans: [6] },
-  { spans: [1, 5] },
-  { spans: [2, 4] },
-  { spans: [3, 3] },
-  { spans: [4, 2] },
-  { spans: [5, 1] },
-]
-  .map(option => ({
-    id: option.spans.join('-'),
-    spans: option.spans,
-    label: layoutLabel(option.spans),
-  }))
-
-const LAYOUT_MAP = {}
-for (const option of LAYOUT_OPTIONS)
-  LAYOUT_MAP[option.id] = option.spans
+const LAYOUT_MAP = Object.fromEntries(cmsRowLayouts.map(layout => [layout.id, layout.spans]))
 
 const rowWidthClass = (width) => {
   const found = ROW_WIDTH_OPTIONS.find(option => option.name === width)
@@ -683,7 +645,6 @@ const addBlockToColumn = (rowIndex, colIndex, insertIndex, block, slotProps, isP
   row.columns[colIndex].blocks.splice(insertIndex, 0, preparedBlock.id)
 }
 
-const blockKey = blockId => blockId
 
 const deleteBlock = (blockId, slotProps, post = false) => {
   console.log('Deleting block with ID:', blockId)
@@ -1251,7 +1212,7 @@ const getRowColumnLayoutLabel = (row) => {
     .map(col => Number.isFinite(col?.span) ? col.span : null)
     .filter(Number.isFinite)
   if (spans.length)
-    return layoutLabel(spans)
+    return getCmsRowLayoutLabel(spans)
   const count = row?.columns?.length || 0
   if (!count)
     return 'No columns'
@@ -1590,40 +1551,6 @@ const saveRowSettings = () => {
   state.rowSettings.open = false
 }
 
-const closeAddRowPopover = (isPost = false, position = 'top', rowId = null) => {
-  const pop = state.addRowPopoverOpen
-  if (position === 'top') {
-    if (isPost)
-      pop.postTop = false
-    else
-      pop.listTop = false
-    return
-  }
-  if (position === 'empty') {
-    if (isPost)
-      pop.postEmpty = false
-    else
-      pop.listEmpty = false
-    return
-  }
-  if (position === 'bottom') {
-    if (isPost)
-      pop.postBottom = false
-    else
-      pop.listBottom = false
-    return
-  }
-  if (position === 'between' && rowId) {
-    const target = isPost ? pop.postBetween : pop.listBetween
-    target[rowId] = false
-  }
-}
-
-const addRowAndClose = (workingDoc, layoutValue, insertIndex, isPost = false, position = 'top', rowId = null) => {
-  addRowAt(workingDoc, layoutValue, insertIndex, isPost)
-  closeAddRowPopover(isPost, position, rowId)
-}
-
 const moveRow = (workingDoc, index, delta, isPost = false) => {
   if (!workingDoc)
     return
@@ -1636,26 +1563,6 @@ const moveRow = (workingDoc, index, delta, isPost = false) => {
     return
   const [row] = rows.splice(index, 1)
   rows.splice(targetIndex, 0, row)
-}
-
-const isLayoutSelected = (layoutId, isPost = false) => {
-  return (isPost ? state.newPostRowLayout : state.newRowLayout) === layoutId
-}
-
-const selectLayout = (spans, isPost = false) => {
-  const id = spans.join('-')
-  if (isPost)
-    state.newPostRowLayout = id
-  else
-    state.newRowLayout = id
-}
-
-const buildColumnsFromSpans = (spans) => {
-  return spans.map(span => ({
-    id: edgeGlobal.generateShortId(),
-    blocks: [],
-    span,
-  }))
 }
 
 function createRowFromLayout(spans) {
@@ -1676,7 +1583,7 @@ function createRowFromLayout(spans) {
     marginRight: 0,
     marginBottom: 0,
     marginLeft: 0,
-    columns: buildColumnsFromSpans(safeSpans),
+    columns: createCmsLayoutColumns(safeSpans, () => edgeGlobal.generateShortId()),
   }
   refreshRowTailwindClasses(row)
   return row
@@ -1688,6 +1595,14 @@ function addRowAt(workingDoc, layoutValue = '6', insertIndex = 0, isPost = false
   const count = workingDoc[structureKey]?.length || 0
   const safeIndex = Math.min(Math.max(insertIndex, 0), count)
   workingDoc[structureKey].splice(safeIndex, 0, createRowFromLayout(layoutValue))
+}
+
+const insertPageLayout = (workingDoc, layout, index, isPost = false) => {
+  if (isPost)
+    state.newPostRowLayout = layout.id
+  else
+    state.newRowLayout = layout.id
+  addRowAt(workingDoc, layout.spans, index, isPost)
 }
 
 const headObject = computed(() => {
@@ -4157,37 +4072,10 @@ const hasUnsavedChanges = (changes) => {
                 :style="buildScaledPreviewSurfaceStyle(props.isTemplateSite ? 'calc(100vh - 220px)' : '100%')"
               >
                 <edge-button-divider v-if="state.editMode" class="my-2">
-                  <Popover v-model:open="state.addRowPopoverOpen.listTop">
-                    <PopoverTrigger as-child>
-                      <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                        Add Row
-                      </edge-shad-button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-[360px]">
-                      <div class="grid grid-cols-2 gap-2">
-                        <button
-                          v-for="option in LAYOUT_OPTIONS"
-                          :key="option.id"
-                          type="button"
-                          class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                          :class="isLayoutSelected(option.id, false) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                          @click="selectLayout(option.spans, false); addRowAndClose(slotProps.workingDoc, option.id, 0, false, 'top')"
-                        >
-                          <div class="text-[11px] font-medium mb-1">
-                            {{ option.label }}
-                          </div>
-                          <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                            <div
-                              v-for="(span, idx) in option.spans"
-                              :key="idx"
-                              class="bg-gray-200 rounded-sm"
-                              :style="{ gridColumn: `span ${span} / span ${span}` }"
-                            />
-                          </div>
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <edge-cms-page-row-layout-picker
+                    :selected="state.newRowLayout"
+                    @select="layout => insertPageLayout(slotProps.workingDoc, layout, 0, false)"
+                  />
                 </edge-button-divider>
                 <div
                   v-if="(!slotProps.workingDoc?.structure || slotProps.workingDoc.structure.length === 0)"
@@ -4196,37 +4084,10 @@ const hasUnsavedChanges = (changes) => {
                   <div class="text-sm text-gray-700">
                     No rows yet. Add your first row to start building.
                   </div>
-                  <Popover v-if="state.editMode" v-model:open="state.addRowPopoverOpen.listEmpty">
-                    <PopoverTrigger as-child>
-                      <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                        Add Row
-                      </edge-shad-button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-[360px]">
-                      <div class="grid grid-cols-2 gap-2">
-                        <button
-                          v-for="option in LAYOUT_OPTIONS"
-                          :key="option.id"
-                          type="button"
-                          class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                          :class="isLayoutSelected(option.id, false) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                          @click="selectLayout(option.spans, false); addRowAndClose(slotProps.workingDoc, option.id, 0, false, 'empty')"
-                        >
-                          <div class="text-[11px] font-medium mb-1">
-                            {{ option.label }}
-                          </div>
-                          <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                            <div
-                              v-for="(span, idx) in option.spans"
-                              :key="idx"
-                              class="bg-gray-200 rounded-sm"
-                              :style="{ gridColumn: `span ${span} / span ${span}` }"
-                            />
-                          </div>
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <edge-cms-page-row-layout-picker v-if="state.editMode"
+                    :selected="state.newRowLayout"
+                    @select="layout => insertPageLayout(slotProps.workingDoc, layout, 0, false)"
+                  />
                 </div>
                 <edge-cms-page-canvas
                   :enabled="pageCanvasEnabled"
@@ -4286,16 +4147,8 @@ const hasUnsavedChanges = (changes) => {
                               <edge-button-divider v-if="state.editMode" class="my-1">
                                 <edge-cms-block-picker :site-id="props.site" :theme="theme" :allowed-types="templateAllowedBlockTypes(slotProps.workingDoc)" @pick="(block) => addBlockToColumn(rowIndex, colIndex, 0, block, slotProps, false)" />
                               </edge-button-divider>
-                              <draggable
-                                v-model="column.blocks"
-                                :group="{ name: 'page-blocks', pull: true, put: true }"
-                                :item-key="blockKey"
-                                handle=".block-drag-handle"
-                                ghost-class="block-ghost"
-                                chosen-class="block-dragging"
-                                drag-class="block-dragging"
-                              >
-                                <template #item="{ element: blockId, index: blockPosition }">
+                              <edge-cms-page-column-blocks v-model="column.blocks" group="page-blocks">
+                                <template #default="{ element: blockId, index: blockPosition }">
                                   <div class="space-y-2">
                                     <div :key="blockId" class="relative group">
                                       <edge-cms-block
@@ -4332,7 +4185,7 @@ const hasUnsavedChanges = (changes) => {
                                     </div>
                                   </div>
                                 </template>
-                              </draggable>
+                              </edge-cms-page-column-blocks>
                               <edge-button-divider v-if="state.editMode && column.blocks.length > 0" class="my-1">
                                 <edge-cms-block-picker :site-id="props.site" :theme="theme" :allowed-types="templateAllowedBlockTypes(slotProps.workingDoc)" @pick="(block) => addBlockToColumn(rowIndex, colIndex, column.blocks.length, block, slotProps, false)" />
                               </edge-button-divider>
@@ -4343,74 +4196,20 @@ const hasUnsavedChanges = (changes) => {
                           v-if="state.editMode && rowIndex < (slotProps.workingDoc?.structure?.length || 0) - 1"
                           class="my-2"
                         >
-                          <Popover v-model:open="state.addRowPopoverOpen.listBetween[row.id]">
-                            <PopoverTrigger as-child>
-                              <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                                Add Row
-                              </edge-shad-button>
-                            </PopoverTrigger>
-                            <PopoverContent class="w-[360px]">
-                              <div class="grid grid-cols-2 gap-2">
-                                <button
-                                  v-for="option in LAYOUT_OPTIONS"
-                                  :key="option.id"
-                                  type="button"
-                                  class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                                  :class="isLayoutSelected(option.id, false) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                                  @click="selectLayout(option.spans, false); addRowAndClose(slotProps.workingDoc, option.id, rowIndex + 1, false, 'between', row.id)"
-                                >
-                                  <div class="text-[11px] font-medium mb-1">
-                                    {{ option.label }}
-                                  </div>
-                                  <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                                    <div
-                                      v-for="(span, idx) in option.spans"
-                                      :key="idx"
-                                      class="bg-gray-200 rounded-sm"
-                                      :style="{ gridColumn: `span ${span} / span ${span}` }"
-                                    />
-                                  </div>
-                                </button>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
+                          <edge-cms-page-row-layout-picker
+                            :selected="state.newRowLayout"
+                            @select="layout => insertPageLayout(slotProps.workingDoc, layout, rowIndex + 1, false)"
+                          />
                         </edge-button-divider>
                       </div>
                     </template>
                   </draggable>
                 </edge-cms-page-canvas>
                 <edge-button-divider v-if="state.editMode && slotProps.workingDoc?.structure && slotProps.workingDoc.structure.length > 0" class="my-2">
-                  <Popover v-model:open="state.addRowPopoverOpen.listBottom">
-                    <PopoverTrigger as-child>
-                      <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                        Add Row
-                      </edge-shad-button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-[360px]">
-                      <div class="grid grid-cols-2 gap-2">
-                        <button
-                          v-for="option in LAYOUT_OPTIONS"
-                          :key="option.id"
-                          type="button"
-                          class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                          :class="isLayoutSelected(option.id, false) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                          @click="selectLayout(option.spans, false); addRowAndClose(slotProps.workingDoc, option.id, slotProps.workingDoc.structure.length, false, 'bottom')"
-                        >
-                          <div class="text-[11px] font-medium mb-1">
-                            {{ option.label }}
-                          </div>
-                          <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                            <div
-                              v-for="(span, idx) in option.spans"
-                              :key="idx"
-                              class="bg-gray-200 rounded-sm"
-                              :style="{ gridColumn: `span ${span} / span ${span}` }"
-                            />
-                          </div>
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <edge-cms-page-row-layout-picker
+                    :selected="state.newRowLayout"
+                    @select="layout => insertPageLayout(slotProps.workingDoc, layout, slotProps.workingDoc.structure.length, false)"
+                  />
                 </edge-button-divider>
               </div>
             </TabsContent>
@@ -4425,37 +4224,10 @@ const hasUnsavedChanges = (changes) => {
                 :style="buildScaledPreviewSurfaceStyle(props.isTemplateSite ? 'calc(100vh - 180px)' : '100%')"
               >
                 <edge-button-divider v-if="state.editMode" class="my-2">
-                  <Popover v-model:open="state.addRowPopoverOpen.postTop">
-                    <PopoverTrigger as-child>
-                      <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                        Add Row
-                      </edge-shad-button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-[360px]">
-                      <div class="grid grid-cols-2 gap-2">
-                        <button
-                          v-for="option in LAYOUT_OPTIONS"
-                          :key="option.id"
-                          type="button"
-                          class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                          :class="isLayoutSelected(option.id, true) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                          @click="selectLayout(option.spans, true); addRowAndClose(slotProps.workingDoc, option.id, 0, true, 'top')"
-                        >
-                          <div class="text-[11px] font-medium mb-1">
-                            {{ option.label }}
-                          </div>
-                          <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                            <div
-                              v-for="(span, idx) in option.spans"
-                              :key="idx"
-                              class="bg-gray-200 rounded-sm"
-                              :style="{ gridColumn: `span ${span} / span ${span}` }"
-                            />
-                          </div>
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <edge-cms-page-row-layout-picker
+                    :selected="state.newPostRowLayout"
+                    @select="layout => insertPageLayout(slotProps.workingDoc, layout, 0, true)"
+                  />
                 </edge-button-divider>
                 <div
                   v-if="(!slotProps.workingDoc?.postStructure || slotProps.workingDoc.postStructure.length === 0)"
@@ -4464,37 +4236,10 @@ const hasUnsavedChanges = (changes) => {
                   <div class="text-sm text-gray-700">
                     No rows yet. Add your first row to start building.
                   </div>
-                  <Popover v-if="state.editMode" v-model:open="state.addRowPopoverOpen.postEmpty">
-                    <PopoverTrigger as-child>
-                      <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                        Add Row
-                      </edge-shad-button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-[360px]">
-                      <div class="grid grid-cols-2 gap-2">
-                        <button
-                          v-for="option in LAYOUT_OPTIONS"
-                          :key="option.id"
-                          type="button"
-                          class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                          :class="isLayoutSelected(option.id, true) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                          @click="selectLayout(option.spans, true); addRowAndClose(slotProps.workingDoc, option.id, 0, true, 'empty')"
-                        >
-                          <div class="text-[11px] font-medium mb-1">
-                            {{ option.label }}
-                          </div>
-                          <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                            <div
-                              v-for="(span, idx) in option.spans"
-                              :key="idx"
-                              class="bg-gray-200 rounded-sm"
-                              :style="{ gridColumn: `span ${span} / span ${span}` }"
-                            />
-                          </div>
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <edge-cms-page-row-layout-picker v-if="state.editMode"
+                    :selected="state.newPostRowLayout"
+                    @select="layout => insertPageLayout(slotProps.workingDoc, layout, 0, true)"
+                  />
                 </div>
                 <edge-cms-page-canvas
                   :enabled="pageCanvasEnabled"
@@ -4554,16 +4299,8 @@ const hasUnsavedChanges = (changes) => {
                               <edge-button-divider v-if="state.editMode" class="my-1">
                                 <edge-cms-block-picker :site-id="props.site" :theme="theme" :allowed-types="templateAllowedBlockTypes(slotProps.workingDoc)" @pick="(block) => addBlockToColumn(rowIndex, colIndex, 0, block, slotProps, true)" />
                               </edge-button-divider>
-                              <draggable
-                                v-model="column.blocks"
-                                :group="{ name: 'post-blocks', pull: true, put: true }"
-                                :item-key="blockKey"
-                                handle=".block-drag-handle"
-                                ghost-class="block-ghost"
-                                chosen-class="block-dragging"
-                                drag-class="block-dragging"
-                              >
-                                <template #item="{ element: blockId, index: blockPosition }">
+                              <edge-cms-page-column-blocks v-model="column.blocks" group="post-blocks">
+                                <template #default="{ element: blockId, index: blockPosition }">
                                   <div class="space-y-2">
                                     <div :key="blockId" class="relative group">
                                       <edge-cms-block
@@ -4602,7 +4339,7 @@ const hasUnsavedChanges = (changes) => {
                                     </div>
                                   </div>
                                 </template>
-                              </draggable>
+                              </edge-cms-page-column-blocks>
                               <edge-button-divider v-if="state.editMode && column.blocks.length > 0" class="my-1">
                                 <edge-cms-block-picker :site-id="props.site" :theme="theme" :allowed-types="templateAllowedBlockTypes(slotProps.workingDoc)" @pick="(block) => addBlockToColumn(rowIndex, colIndex, column.blocks.length, block, slotProps, true)" />
                               </edge-button-divider>
@@ -4613,74 +4350,20 @@ const hasUnsavedChanges = (changes) => {
                           v-if="state.editMode && rowIndex < (slotProps.workingDoc?.postStructure?.length || 0) - 1"
                           class="my-2"
                         >
-                          <Popover v-model:open="state.addRowPopoverOpen.postBetween[row.id]">
-                            <PopoverTrigger as-child>
-                              <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                                Add Row
-                              </edge-shad-button>
-                            </PopoverTrigger>
-                            <PopoverContent class="w-[360px]">
-                              <div class="grid grid-cols-2 gap-2">
-                                <button
-                                  v-for="option in LAYOUT_OPTIONS"
-                                  :key="option.id"
-                                  type="button"
-                                  class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                                  :class="isLayoutSelected(option.id, true) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                                  @click="selectLayout(option.spans, true); addRowAndClose(slotProps.workingDoc, option.id, rowIndex + 1, true, 'between', row.id)"
-                                >
-                                  <div class="text-[11px] font-medium mb-1">
-                                    {{ option.label }}
-                                  </div>
-                                  <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                                    <div
-                                      v-for="(span, idx) in option.spans"
-                                      :key="idx"
-                                      class="bg-gray-200 rounded-sm"
-                                      :style="{ gridColumn: `span ${span} / span ${span}` }"
-                                    />
-                                  </div>
-                                </button>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
+                          <edge-cms-page-row-layout-picker
+                            :selected="state.newPostRowLayout"
+                            @select="layout => insertPageLayout(slotProps.workingDoc, layout, rowIndex + 1, true)"
+                          />
                         </edge-button-divider>
                       </div>
                     </template>
                   </draggable>
                 </edge-cms-page-canvas>
                 <edge-button-divider v-if="state.editMode && slotProps.workingDoc?.postStructure && slotProps.workingDoc.postStructure.length > 0" class="my-2">
-                  <Popover v-model:open="state.addRowPopoverOpen.postBottom">
-                    <PopoverTrigger as-child>
-                      <edge-shad-button class="bg-slate-300 text-slate-900 hover:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 text-xs h-[32px]">
-                        Add Row
-                      </edge-shad-button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-[360px]">
-                      <div class="grid grid-cols-2 gap-2">
-                        <button
-                          v-for="option in LAYOUT_OPTIONS"
-                          :key="option.id"
-                          type="button"
-                          class="border rounded-md p-2 transition bg-white hover:border-primary text-left w-full"
-                          :class="isLayoutSelected(option.id, true) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-200'"
-                          @click="selectLayout(option.spans, true); addRowAndClose(slotProps.workingDoc, option.id, slotProps.workingDoc.postStructure.length, true, 'bottom')"
-                        >
-                          <div class="text-[11px] font-medium mb-1">
-                            {{ option.label }}
-                          </div>
-                          <div class="w-full h-8 grid gap-[2px]" style="grid-template-columns: repeat(6, minmax(0, 1fr));">
-                            <div
-                              v-for="(span, idx) in option.spans"
-                              :key="idx"
-                              class="bg-gray-200 rounded-sm"
-                              :style="{ gridColumn: `span ${span} / span ${span}` }"
-                            />
-                          </div>
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <edge-cms-page-row-layout-picker
+                    :selected="state.newPostRowLayout"
+                    @select="layout => insertPageLayout(slotProps.workingDoc, layout, slotProps.workingDoc.postStructure.length, true)"
+                  />
                 </edge-button-divider>
               </div>
             </TabsContent>

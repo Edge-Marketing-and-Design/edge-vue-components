@@ -304,7 +304,7 @@ const applyPostBlockFields = (id, block, doc) => {
 const postBlockEditorAdapter = (id, doc) => {
   const editableFields = blockFields(id)
   return {
-    schema: Object.fromEntries(editableFields.map(field => [field.field, { ...field, value: field.default }])),
+    schema: Object.fromEntries(editableFields.map(field => [field.field, { ...field, title: field.label, value: field.default }])),
     values: Object.fromEntries(editableFields.map(field => [field.field, edgeGlobal.dupObject(getPostPath(doc, field.field) ?? field.default)])),
     preview(values) {
       const draft = edgeGlobal.dupObject(doc)
@@ -495,11 +495,11 @@ const liveUrl = computed(() => {
       </template>
       <template #main="slot">
         <div class="p-5">
-          <div class="min-w-0 space-y-4">
+          <div class="w-full min-w-0 space-y-4">
             <p class="px-1 text-xs text-muted-foreground">
               Select an area below to edit its content.
             </p>
-            <div v-for="row in blockRows" :key="row.id" class="grid grid-cols-6" :class="[row.width, row.tailwindClasses]" :style="{ gap: `${Number(row.gap || 4) * 0.25}rem`, paddingTop: `${Number(row.paddingTop || 0) * 0.25}rem`, paddingBottom: `${Number(row.paddingBottom || 0) * 0.25}rem`, alignItems: row.verticalAlign || 'start' }">
+            <div v-for="row in blockRows" :key="row.id" class="mx-auto grid w-full grid-cols-6" :class="[row.width, row.tailwindClasses]" :style="{ gap: `${Number(row.gap || 4) * 0.25}rem`, paddingTop: `${Number(row.paddingTop || 0) * 0.25}rem`, paddingBottom: `${Number(row.paddingBottom || 0) * 0.25}rem`, alignItems: row.verticalAlign || 'start' }">
               <div v-for="column in row.columns" :key="column.id" class="min-w-0 space-y-3" :style="{ gridColumn: `span ${Math.min(6, Math.max(1, Number(column.span) || 6))}` }">
                 <div v-for="id in column.blocks" :key="id" class="group relative overflow-hidden rounded-md border border-border" :class="blockFields(id).length ? 'ring-primary/0 transition hover:ring-2 hover:ring-primary/40' : ''">
                   <edge-cms-block
@@ -508,6 +508,7 @@ const liveUrl = computed(() => {
                     :block-id="id"
                     :preview-block="previewBlock(id, slot.workingDoc)"
                     :content-editor-adapter="postBlockEditorAdapter(id, slot.workingDoc)"
+                    :allow-post-content="true"
                     :site-id="site"
                     :theme="typeTheme"
                     :render-context="slot.workingDoc"
@@ -518,10 +519,13 @@ const liveUrl = computed(() => {
                     :allow-richtext-article-tools="true"
                     @update:model-value="value => applyPostBlockFields(id, value, slot.workingDoc)"
                   >
-                    <template #preview-edit-control="{ openEditor }">
-                      <button v-if="blockFields(id).length" type="button" data-cms-block-control class="absolute inset-0 z-10 flex items-start justify-end p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :aria-label="`Edit ${pageBlock(id)?.name || 'block'} content`" @click.stop.prevent="openEditor">
-                        <span class="rounded-full bg-background/95 px-3 py-1 text-xs font-medium shadow">Edit content</span>
-                      </button>
+                    <template #preview-edit-header="{ openEditor, postContent }">
+                      <div v-if="blockFields(id).length" data-cms-block-control class="relative z-10 flex min-h-12 items-center justify-between gap-3 border-b border-border bg-background px-3 py-2">
+                        <span class="min-w-0 text-sm font-medium leading-tight">{{ pageBlock(id)?.name || 'Post content' }}</span>
+                        <button type="button" class="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :aria-label="postContent ? 'Edit article blocks' : `Edit ${pageBlock(id)?.name || 'post block'} content`" @click.stop.prevent="openEditor">
+                          {{ postContent ? 'Edit article blocks' : 'Edit content' }}
+                        </button>
+                      </div>
                     </template>
                   </edge-cms-block>
                 </div>

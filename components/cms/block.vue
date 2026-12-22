@@ -13,6 +13,7 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  allowPostContent: Boolean,
   contentEditorAdapter: {
     type: Object,
     default: null,
@@ -292,14 +293,6 @@ function extractFieldsInOrder(template) {
   return fields
 }
 
-const addOrderedField = (items, seen, field, index) => {
-  const normalizedField = String(field || '').trim()
-  if (!normalizedField || seen.has(normalizedField))
-    return
-  items.push({ field: normalizedField, index })
-  seen.add(normalizedField)
-}
-
 const expressionMatchesTemplateV2Field = (expression, field) => {
   const expr = String(expression || '').trim()
   const key = String(field || '').trim()
@@ -321,8 +314,10 @@ function extractTemplateV2FieldsInOrder(template, fields = []) {
     return []
 
   const fieldSet = new Set(fields.map(field => String(field || '').trim()).filter(Boolean))
-  const ordered = []
-  const seen = new Set()
+  const positions = new Map()
+  const recordField = (field, index) => {
+    positions.set(field, Math.min(positions.get(field) ?? index, index))
+  }
 
   const TAG_START_RE = /\{\{\{\#([A-Za-z0-9_-]+)\s*\{/g
   TAG_START_RE.lastIndex = 0
@@ -330,10 +325,6 @@ function extractTemplateV2FieldsInOrder(template, fields = []) {
     const m = TAG_START_RE.exec(template)
     if (!m)
       break
-
-    const type = String(m[1] || '').toLowerCase()
-    if (shouldIgnoreTagType(type))
-      continue
 
     const configStart = TAG_START_RE.lastIndex - 1
     if (configStart < 0 || template[configStart] !== '{')
@@ -347,7 +338,7 @@ function extractTemplateV2FieldsInOrder(template, fields = []) {
     const parsedCfg = safeParseTagConfig(rawCfg)
     const field = String(parsedCfg?.field || '').trim()
     if (fieldSet.has(field))
-      addOrderedField(ordered, seen, field, m.index)
+      recordField(field, m.index)
 
     const closeTriple = template.indexOf('}}}', configEnd + 1)
     TAG_START_RE.lastIndex = closeTriple !== -1 ? closeTriple + 3 : configEnd + 1
@@ -363,7 +354,7 @@ function extractTemplateV2FieldsInOrder(template, fields = []) {
     const sourceMatch = sourceExpression.match(/^source\(\s*["']([^"']+)["']\s*\)$/)
     const field = sourceMatch?.[1] || sourceExpression
     if (fieldSet.has(field))
-      addOrderedField(ordered, seen, field, m.index)
+      recordField(field, m.index)
   }
 
   const tokenRe = /\{\{\s*([^{}#/][^{}]*?)\s*\}\}/g
@@ -375,15 +366,15 @@ function extractTemplateV2FieldsInOrder(template, fields = []) {
     const expression = String(m[1] || '').trim()
     for (const field of fieldSet) {
       if (expressionMatchesTemplateV2Field(expression, field)) {
-        addOrderedField(ordered, seen, field, m.index)
+        recordField(field, m.index)
         break
       }
     }
   }
 
-  return ordered
-    .sort((a, b) => a.index - b.index)
-    .map(item => item.field)
+  return [...positions]
+    .sort(([, left], [, right]) => left - right)
+    .map(([field]) => field)
 }
 
 const modelValue = useVModel(props, 'modelValue', emit)
@@ -2455,6 +2446,28 @@ const updateBlockContent = async () => {
   }
 }
 
+const postContentOpen = ref(false)
+const standalonePostContent = computed(() => {
+  if (!props.allowPostContent)
+    return null
+  const fields = Object.entries(props.contentEditorAdapter?.schema || {})
+  if (fields.length === 1 && fields[0][1]?.type === 'postContent') {
+    const [name, field] = fields[0]
+    return { name, label: field.label || 'Post Content' }
+  }
+  return null
+})
+const applyStandalonePostContent = (layout) => {
+  const field = standalonePostContent.value?.name
+  if (field) {
+    modelValue.value = {
+      ...modelValue.value,
+      values: { ...props.contentEditorAdapter.values, [field]: layout },
+    }
+  }
+  postContentOpen.value = false
+}
+
 const openEditor = async (event, options = {}) => {
   const allowPreviewFieldEditor = options?.allowPreviewFieldEditor === true && canShowPreviewContentControl.value
   if (!canOpenFieldEditor.value && !allowPreviewFieldEditor)
@@ -2476,6 +2489,10 @@ const openEditor = async (event, options = {}) => {
     if (!shouldSuppressClick) {
       return
     }
+  }
+  if (standalonePostContent.value) {
+    postContentOpen.value = true
+    return
   }
   let blockData = null
   if (props.contentEditorAdapter) {
@@ -2650,14 +2667,16 @@ const validateValueAgainstRules = (value, rules, label, typeHint) => {
 
 const orderedMeta = computed(() => {
   const metaObj = state.metaUpdate || {}
-  const blockData = isOwnDefinitionPreview.value ? modelValue.value : edgeFirebase.data[`${edgeGlobal.edgeState.organizationDocPath}/blocks`]?.[modelValue.value?.blockId]
+  const blockData = props.contentEditorAdapter || isOwnDefinitionPreview.value ? modelValue.value : edgeFirebase.data[`${edgeGlobal.edgeState.organizationDocPath}/blocks`]?.[modelValue.value?.blockId]
   const templateIsV2 = (isTemplateV2BlockDoc(blockData) && !isMalformedLegacyTemplateV2Doc(blockData))
     || (isTemplateV2BlockDoc(modelValue.value) && !isMalformedLegacyTemplateV2Doc(modelValue.value))
   const tpl = templateIsV2
     ? (blockData?.template || modelValue.value?.template || '')
     : (blockData?.content || modelValue.value?.content || '')
+  const fields = Object.keys(metaObj)
+  const sources = blockData?.dataSources || modelValue.value?.dataSources
   const orderedFields = templateIsV2
-    ? extractTemplateV2FieldsInOrder(unwrapPreparedPostTemplate(tpl), Object.keys(metaObj))
+    ? extractTemplateV2FieldsInOrder(unwrapPreparedPostTemplate(tpl, sources, fields), fields)
     : extractFieldsInOrder(tpl)
 
   return orderCmsBlockEditorMeta({
@@ -2788,7 +2807,7 @@ const aiFieldOptions = computed(() => {
       type: entry.meta?.type || 'text',
       picker: entry.meta?.picker || '',
     }))
-    .filter(option => option.type !== 'image' && option.type !== 'color' && option.picker !== 'video' && option.picker !== 'link' && !/url/i.test(option.id) && !/color/i.test(option.id))
+    .filter(option => option.type !== 'postContent' && option.type !== 'image' && option.type !== 'color' && option.picker !== 'video' && option.picker !== 'link' && !/url/i.test(option.id) && !/color/i.test(option.id))
 })
 
 const selectedAiFieldIds = computed(() => {
@@ -2978,6 +2997,7 @@ const getTagsFromPosts = computed(() => {
       @focusout="previewToolbarFocused = $event.currentTarget.contains($event.relatedTarget)"
       @click.capture="openEditor($event)"
     >
+      <slot v-if="canShowPreviewToolbar" name="preview-edit-header" :open-editor="openPreviewFieldEditor" :post-content="!!standalonePostContent" />
       <!-- Content -->
       <div class="relative z-0" :class="props.editMode && props.overrideClicksInEditMode ? 'pointer-events-none' : ''">
         <edge-cms-block-api :draft-post-preview="props.draftPostPreview" :site-id="props.siteId" :route-last-segment="props.routeLastSegment" :theme="props.theme" :content="displayRenderBlock.content" :template-version="displayRenderBlock.templateVersion" :template="displayRenderBlock.template" :schema="displayRenderBlock.schema" :data-sources="displayRenderBlock.dataSources" :values="displayRenderBlock.values" :meta="displayRenderBlock.meta" :viewport-mode="props.viewportMode" :render-context="effectiveRenderContext" :standalone-preview="props.standalonePreview" :preview-auth-logged-in="props.previewAuthLoggedIn" />
@@ -3004,7 +3024,7 @@ const getTagsFromPosts = computed(() => {
           </div>
         </div>
       </div>
-      <slot v-if="canShowPreviewToolbar" name="preview-edit-control" :open-editor="openPreviewFieldEditor">
+      <slot v-if="canShowPreviewToolbar && !$slots['preview-edit-header']" name="preview-edit-control" :open-editor="openPreviewFieldEditor">
         <div
           ref="previewToolbarRef"
           data-cms-block-control
@@ -3115,6 +3135,17 @@ const getTagsFromPosts = computed(() => {
       </DialogContent>
     </edge-shad-dialog>
 
+    <Dialog v-if="standalonePostContent" v-model:open="postContentOpen">
+      <edge-cms-post-content-editor
+        v-if="postContentOpen"
+        :label="standalonePostContent.label"
+        :model-value="props.contentEditorAdapter.values[standalonePostContent.name]"
+        :site="props.siteId"
+        :theme="props.theme"
+        @apply="applyStandalonePostContent"
+        @cancel="postContentOpen = false"
+      />
+    </Dialog>
     <Sheet v-model:open="state.open">
       <edge-cms-block-sheet-content
         v-if="state.afterLoad"
@@ -3683,6 +3714,7 @@ const getTagsFromPosts = computed(() => {
                           :richtext-auto-height="editableMetaEntries.length === 1 && entry.meta?.type === 'richtext'"
                           :show-richtext-image-toggle="showRichtextImageToggle"
                           :show-richtext-article-tools="showRichtextArticleTools"
+                          :allow-post-content="props.allowPostContent"
                           :label="genTitleFromField(entry)"
                           :placeholder="entry.meta?.placeholder || ''"
                         />
@@ -3951,6 +3983,7 @@ const getTagsFromPosts = computed(() => {
                         :richtext-auto-height="editableMetaEntries.length === 1 && entry.meta?.type === 'richtext'"
                         :show-richtext-image-toggle="showRichtextImageToggle"
                         :show-richtext-article-tools="showRichtextArticleTools"
+                        :allow-post-content="props.allowPostContent"
                         :label="genTitleFromField(entry)"
                         :placeholder="entry.meta?.placeholder || ''"
                       />

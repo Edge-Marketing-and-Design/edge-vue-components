@@ -79,7 +79,7 @@
         "edge/components/cms/posts.vue",
         "functions/helpers/cmsPostKvMetadata.js",
         "edge/functions/helpers/cmsPostKvMetadata.js",
-        "edge/components/cms/typedPosts.vue",
+        { "path": "edge/components/cms/typedPosts.vue", "diffPattern": "blurb|POST_BLURB_MAX" },
         { "path": "edge/lib/cmsOperations.js", "diffPattern": "POST_BLURB_MAX" }
       ],
       "documents": [
@@ -110,6 +110,7 @@
         "edge/components/cms/blockEditor.vue",
         { "path": "edge/components/cms/block.vue", "diffPattern": "isOwnDefinitionPreview|OWN_DEFINITION_PREVIEW_IDS|loadSourceBlockDoc|blockContentSourceDoc|orderedMeta|getAuthoredFieldMeta" },
         "edge/components/cms/blockInput.vue",
+        "edge/composables/useCmsBlockEditorModel.js",
         "edge/components/cms/mediaManager.vue",
         "edge/lib/cmsVideo.js"
       ],
@@ -281,8 +282,8 @@
         { "path": "edge/skills/edge-block-package/reference/posts-contract.md", "says": "Configure registration questions per event rather than on a detail block" },
         { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Contact form history and recipient routing", "says": "Inbox source IDs and the confirmed registration action" },
         { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "3. Post-launch (the live domain)", "says": "Registration fulfillment verification and the difference from ordinary form tests" },
-        { "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" },
-        { "path": "docs/handoffs/event-registration-helper.md", "says": "Author-designed HTML hooks and renderer mount contract" }
+        { "repo": "emd-cms", "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" },
+        { "repo": "emd-cms", "path": "docs/handoffs/event-registration-helper.md", "says": "Author-designed HTML hooks and renderer mount contract" }
       ]
     },
     {
@@ -324,6 +325,12 @@
       "name": "Custom post types: settings, entry fields, events, publishing and access controls",
       "code": [
         "edge/components/cms/typedPosts.vue",
+        "edge/components/cms/postContentEditor.vue",
+        "edge/components/cms/pageColumnBlocks.vue",
+        "edge/components/cms/pageRowLayoutPicker.vue",
+        "edge/lib/cmsRowLayouts.js",
+        { "path": "edge/components/cms/blockEditor.vue", "diffPattern": "postContent|Post Content" },
+        { "path": "edge/components/cms/blockInput.vue", "diffPattern": "postContent|PostContent" },
         { "path": "edge/components/cms/block.vue", "diffPattern": "customPost|contentEditorAdapter|preview-edit-control|draftPostPreview" },
         "edge/lib/cmsPostEntryPreview.js",
         "edge/lib/cmsPostPageEditor.mjs",
@@ -335,7 +342,7 @@
         { "path": "functions/cms.js", "diffPattern": "useForCustomPost|previous: draftData" },
         "edge/components/cms/postTypeSettings.vue",
         { "path": "edge/components/cms/menu.vue", "diffPattern": "edge-cms-post-type-settings|preparePostTypePageForEditor" },
-        { "path": "edge/components/cms/page.vue", "diffPattern": "templateTypeIncludesPost|edge-cms-post-type-settings|draftPostPreview|preparePostTypePageForEditor" },
+        { "path": "edge/components/cms/page.vue", "diffPattern": "templateTypeIncludesPost|edge-cms-post-type-settings|draftPostPreview|preparePostTypePageForEditor|row-layout-picker|page-column-blocks" },
         { "path": "edge/components/cms/site.vue", "diffPattern": "customPostTypes|menuTitle|titles\\.get|titles\\.set|titles\\.has|draftPostPreview|preparePostTypePageForEditor" },
         "edge/components/cms/postEventFields.vue",
         "edge/components/cms/postPublishing.vue",

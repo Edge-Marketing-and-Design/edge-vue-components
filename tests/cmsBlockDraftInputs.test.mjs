@@ -21,6 +21,7 @@ const setup = (model = draft, standalonePreview = true) => {
   const orderedTemplates = []
   const context = {
     computed,
+    ref,
     props,
     state,
     modelValue,
@@ -64,7 +65,7 @@ const setup = (model = draft, standalonePreview = true) => {
     section('const normalizeTemplateV2SchemaItem =', 'const buildMetaFromTemplateV2DataSourceControls ='),
     section('const collectTemplateV2SchemaDefaults =', 'const buildUpdatedBlockDocFromContent ='),
     section('const blockContentSourceDoc =', '// Display-only data for a custom type'),
-    section('const openEditor =', 'const getAuthoredFieldMeta ='),
+    section('const postContentOpen =', 'const getAuthoredFieldMeta ='),
     section('const orderedMeta =', 'const hasEditableArrayControls ='),
     section('const save =', 'watch(siteAllowsSelfRegistration,'),
   ].join('\n')

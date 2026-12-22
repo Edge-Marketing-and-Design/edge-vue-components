@@ -44,14 +44,40 @@ export const buildCmsBlockEditorDraftValues = ({
   ...asRecord(instanceValues),
 })
 
-// A custom post entry edits its page's prepared detail block, whose template is
-// wrapped in the post loop with each field read as `post.<field>` (see
-// preparePostTypePage). Undo that so fields order as in the block's template.
-export const unwrapPreparedPostTemplate = (template) => {
-  const text = String(template || '')
-  const match = text.match(/^\{\{#for\s+([A-Za-z_$][\w$]*)\s+in\s+source\("cmsPost"\)\s*\}\}([\s\S]*)\{\{\/for\}\}$/)
+// The detail binder can generate a cmsPost loop, or a template can declare its
+// own slug-scoped posts source. Resolve both forms before sorting the fields.
+export const unwrapPreparedPostTemplate = (template, dataSources = {}, fields = []) => {
+  const raw = String(template || '')
+  const text = raw.trim()
+  const match = text.match(/^\{\{#for\s+([A-Za-z_$][\w$]*)\s+in\s+source\(\s*(["'])([^"']+)\2\s*\)\s*\}\}([\s\S]*)\{\{\/for\}\}$/)
   if (!match)
-    return text
-  const alias = new RegExp(`(^|[^\\w$.])${match[1]}\\.(?=[A-Za-z_$])`, 'g')
-  return match[2].replace(/\{\{[^{}]*\}\}/g, token => token.replace(alias, '$1'))
+    return raw
+  const source = dataSources?.[match[3]]
+  const scopedPost = source?.type === 'collection' && source.path === 'posts' && source.queryItems?.name === '{routeLastSegment}'
+  if (match[3] !== 'cmsPost' && !scopedPost)
+    return raw
+
+  const [, alias, , , body] = match
+  const fieldSet = new Set(fields)
+  let nestedScopes = 0
+  const tokens = /\{\{\{\s*[#/][\s\S]*?\}\}\}\}?|\{\{[^{}]*\}\}/g
+  const references = /(^|[^\w$.])([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)/g
+  return body.replace(tokens, (token) => {
+    if (/^\{\{\{?\s*#(?:for|array|subarray)\b/.test(token)) {
+      nestedScopes++
+      return token
+    }
+    if (/^\{\{\{?\s*\/(?:for|array|subarray)\b/.test(token)) {
+      nestedScopes--
+      return token
+    }
+    if (nestedScopes)
+      return token
+    return token.replace(references, (ref, prefix, root, field) => {
+      // 'item' is the innermost loop record. Only resolve authored inputs.
+      if (root === alias || (root === 'item' && (fieldSet.has(field) || fieldSet.has(field.split('.')[0]))))
+        return prefix + field
+      return ref
+    })
+  })
 }

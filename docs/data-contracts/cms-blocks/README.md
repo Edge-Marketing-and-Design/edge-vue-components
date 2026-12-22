@@ -2,7 +2,7 @@
 
 Status: in use in every Hub, for every block the CMS places on a page or post.
 
-Last verified: 2026-12-21, embedded article block round trips, snapshot limits, sanitization, and event registration HTML hooks and authoring example
+Last verified: 2026-12-22, current-post input ordering, embedded article blocks, and event registration HTML hooks.
 
 This contract covers library blocks, the block instances placed on pages and
 posts, draft revisions, releases, propagation and the shared validation rules.
@@ -116,15 +116,21 @@ Clicking the Block Editor's standalone preview opens inputs from that exact
 working preview definition, including new unreleased schema fields and source
 controls. Refresh the preview when template changes are pending; releasing a
 revision is not required to test its inputs. Field ordering and rendered
-defaults use the same definition. History previews likewise use their selected
-snapshot, including an empty schema, rather than reviving released inputs.
+defaults use the same definition. Referenced inputs appear in template order,
+including fields read from the current post inside its detail source loop.
+History previews likewise use their selected snapshot, including an empty
+schema, rather than reviving released inputs.
 These test values stay in the preview; they do not release or update the
 library block or any page. Ordinary page instances still use released inputs.
 
 Each input is `{ type, label, value, ... }`.
 
 - **Types:** `text`, `textarea`, `richtext`, `number`, `image`, `option`,
-  `publication` and `array`.
+  `publication`, `array` and `postContent`.
+- **Post Content** is available on a marked custom post detail block. The
+  editor stores an article-specific `{ content, structure }` value. The
+  [CMS posts contract](../cms-posts/README.md#post-content-fields) covers
+  rendering, validation and metadata.
 - **Arrays** carry an item `schema` and an array `value`.
 - **Optional keys:** `validation` (`required`, `min`, `max`), `option`,
   `picker` (`video` or `link`; Input types, below) and `tags`.
