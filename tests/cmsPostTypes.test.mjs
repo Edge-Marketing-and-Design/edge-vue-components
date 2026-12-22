@@ -371,3 +371,42 @@ test('postTypeBinding "none" leaves a source as authored and out of the index pr
   assert.equal(collectPostFields(prepared.content).includes('secretNewsField'), false)
   assert.deepEqual(postProjection(prepared).fields, ['featured', 'headline', 'photo'])
 })
+
+test('Post Content stores article-specific blocks and renders them from the canonical entry', async () => {
+  const definition = page()
+  definition.postContent.push({
+    id: 'article-layout',
+    useForCustomPost: true,
+    templateVersion: 2,
+    template: '{{{#renderBlocks {"field":"articleLayout"} }}}',
+    schema: { articleLayout: { type: 'postContent', label: 'Post Content' } },
+  })
+  const prepared = preparePostTypePage(definition, 'a')
+  const articleLayout = {
+    content: [
+      { id: 'article', content: '<p>{{ paragraph }}</p>', template: '<p>{{ paragraph }}</p>', templateVersion: 2, schema: { paragraph: { type: 'text' } }, values: { paragraph: 'Freeform article' } },
+      { id: 'quote', content: '<blockquote>Pull quote</blockquote>', template: '<blockquote>Pull quote</blockquote>', templateVersion: 2 },
+    ],
+    structure: [{ id: 'row', columns: [{ id: 'column', span: 12, blocks: ['quote', 'article'] }] }],
+  }
+  const save = input => buildTypedPost({ page: prepared, pageId: 'a', post: { ...post(), ...input } })
+  const saved = save({ articleLayout })
+  assert.deepEqual(saved.articleLayout, articleLayout)
+  assert.deepEqual(save({}).articleLayout, { content: [], structure: [] })
+  assert.equal(saved.content, undefined)
+  assert.equal(saved.structure, undefined)
+  const detail = prepared.postContent.at(-1)
+  const html = await renderTemplateAsync(detail.template, detail.values, detail.meta, {
+    templateVersion: 2,
+    schema: detail.schema,
+    dataSources: { cmsPost: { value: [saved] } },
+  })
+  assert.match(html, /Pull quote[\s\S]+Freeform article/)
+  const published = withPostProjection(saved, prepared)
+  assert.equal(validateTypedPostMetadata(published, { orgId: 'org', siteId: 'site', postId: 'post' }).articleLayout, undefined)
+  assert.throws(() => save({ articleLayout: { ...articleLayout, structure: [] } }), /valid article blocks and rows/)
+  articleLayout.content[0].schema.recurse = { type: 'postContent' }
+  assert.throws(() => save({ articleLayout }), /valid article blocks and rows/)
+  prepared.content[0].template = '{{#for entry in source("entries")}}{{ entry.articleLayout }}{{/for}}'
+  assert.throws(() => withPostProjection(saved, prepared), /detail page/)
+})

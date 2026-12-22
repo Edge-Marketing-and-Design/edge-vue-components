@@ -304,7 +304,7 @@ const applyPostBlockFields = (id, block, doc) => {
 const postBlockEditorAdapter = (id, doc) => {
   const editableFields = blockFields(id)
   return {
-    schema: Object.fromEntries(editableFields.map(field => [field.field, { ...field, value: field.default }])),
+    schema: Object.fromEntries(editableFields.map(field => [field.field, { ...field, title: field.label, value: field.default }])),
     values: Object.fromEntries(editableFields.map(field => [field.field, edgeGlobal.dupObject(getPostPath(doc, field.field) ?? field.default)])),
     preview(values) {
       const draft = edgeGlobal.dupObject(doc)
@@ -508,6 +508,7 @@ const liveUrl = computed(() => {
                     :block-id="id"
                     :preview-block="previewBlock(id, slot.workingDoc)"
                     :content-editor-adapter="postBlockEditorAdapter(id, slot.workingDoc)"
+                    :allow-post-content="true"
                     :site-id="site"
                     :theme="typeTheme"
                     :render-context="slot.workingDoc"
@@ -518,10 +519,13 @@ const liveUrl = computed(() => {
                     :allow-richtext-article-tools="true"
                     @update:model-value="value => applyPostBlockFields(id, value, slot.workingDoc)"
                   >
-                    <template #preview-edit-control="{ openEditor }">
-                      <button v-if="blockFields(id).length" type="button" data-cms-block-control class="absolute inset-0 z-10 flex items-start justify-end p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :aria-label="`Edit ${pageBlock(id)?.name || 'block'} content`" @click.stop.prevent="openEditor">
-                        <span class="rounded-full bg-background/95 px-3 py-1 text-xs font-medium shadow">Edit content</span>
-                      </button>
+                    <template #preview-edit-header="{ openEditor }">
+                      <div v-if="blockFields(id).length" data-cms-block-control class="relative z-10 flex min-h-12 items-center justify-between gap-3 border-b border-border bg-background px-3 py-2">
+                        <span class="min-w-0 text-sm font-medium leading-tight">{{ pageBlock(id)?.name || 'Post content' }}</span>
+                        <button type="button" class="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :aria-label="`Edit ${pageBlock(id)?.name || 'post block'} content`" @click.stop.prevent="openEditor">
+                          Edit content
+                        </button>
+                      </div>
                     </template>
                   </edge-cms-block>
                 </div>

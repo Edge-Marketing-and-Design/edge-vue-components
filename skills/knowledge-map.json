@@ -79,7 +79,7 @@
         "edge/components/cms/posts.vue",
         "functions/helpers/cmsPostKvMetadata.js",
         "edge/functions/helpers/cmsPostKvMetadata.js",
-        "edge/components/cms/typedPosts.vue",
+        { "path": "edge/components/cms/typedPosts.vue", "diffPattern": "blurb|POST_BLURB_MAX" },
         { "path": "edge/lib/cmsOperations.js", "diffPattern": "POST_BLURB_MAX" }
       ],
       "documents": [
@@ -281,8 +281,8 @@
         { "path": "edge/skills/edge-block-package/reference/posts-contract.md", "says": "Configure registration questions per event rather than on a detail block" },
         { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Contact form history and recipient routing", "says": "Inbox source IDs and the confirmed registration action" },
         { "path": "edge/skills/edge-site-launch/SKILL.md", "section": "3. Post-launch (the live domain)", "says": "Registration fulfillment verification and the difference from ordinary form tests" },
-        { "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" },
-        { "path": "docs/handoffs/event-registration-helper.md", "says": "Author-designed HTML hooks and renderer mount contract" }
+        { "repo": "emd-cms", "path": "docs/handoffs/event-registration-renderer.md", "says": "The public renderer intake, callback and webhook boundary" },
+        { "repo": "emd-cms", "path": "docs/handoffs/event-registration-helper.md", "says": "Author-designed HTML hooks and renderer mount contract" }
       ]
     },
     {
@@ -324,6 +324,9 @@
       "name": "Custom post types: settings, entry fields, events, publishing and access controls",
       "code": [
         "edge/components/cms/typedPosts.vue",
+        "edge/components/cms/postContentEditor.vue",
+        { "path": "edge/components/cms/blockEditor.vue", "diffPattern": "postContent|Post Content" },
+        { "path": "edge/components/cms/blockInput.vue", "diffPattern": "postContent|PostContent" },
         { "path": "edge/components/cms/block.vue", "diffPattern": "customPost|contentEditorAdapter|preview-edit-control|draftPostPreview" },
         "edge/lib/cmsPostEntryPreview.js",
         "edge/lib/cmsPostPageEditor.mjs",

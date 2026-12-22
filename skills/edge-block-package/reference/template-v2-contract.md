@@ -113,6 +113,8 @@ from the published event, not from the block's editable values. Read
 the copyable markup. Use a normal Post block, leave Override Block off, and
 keep its live controls hidden or disabled until the renderer activates them.
 
+Use `boolean` for on/off choices. The Hub renders a checkbox and stores a true or false value. Label the field with what checking it does.
+
 Use these classifications:
 
 - fixed structural copy: keep literal in the template;
@@ -212,6 +214,11 @@ form; outside addresses (`https://`, `mailto:`, `tel:`, `#section`) are kept.
   a warning for an address no page uses.
 
 ### Embedded article blocks
+
+A custom post's marked detail block can expose a `postContent` input, such as
+`articleLayout`. Use `{{{#renderBlocks {"field":"articleLayout"} }}}` to render
+its entry-owned block snapshots and rows. This layout is available on the
+canonical detail entry and excluded from list metadata.
 
 A richtext Article field can interleave prose with static Template v2 block
 snapshots. Use the article toolbar's Insert or edit CMS block; array fields

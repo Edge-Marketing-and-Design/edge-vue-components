@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-21, registration HTML helpers, free and paid ticket limits, nested Stripe confirmation routes, and post-type publish badges; post list metadata remains unchanged
+Last verified: 2026-12-22, per-entry Post Content and draft rendering; post list metadata remains unchanged
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -340,9 +340,10 @@ it uses placeholders. Sample values never become page defaults or saved post
 values. Cancel leaves the flag unchanged; Save block then Save page persists it.
 Library releases and synced content do not own or propagate this placement flag.
 
-Custom entries keep a fixed Edit content button over each editable block
-preview; they do not use the page preview's draggable hover toolbar. The
-shared block component's `preview-edit-control` slot changes only the launcher.
+Custom entries show a named Edit content header above each editable block
+preview, including when its template renders no visible content. The shared
+block component's `preview-edit-header` slot opens the same field editor.
+Boolean fields use a labelled checkbox.
 Editing a block's content inside a custom entry reuses the page's actual
 block editor: live preview on the left, fields on the right, with the same
 resizing, viewport controls and field-focus highlighting. A content adapter
@@ -368,15 +369,15 @@ Custom post drafts use the same `posts` collection and published snapshots use
   used to reject saves/publication against incompatible detail definitions.
 - Content values live at their named paths on the post itself, alongside the
   standard title, slug, blurb, tags, image, restriction and publication fields.
-  No page `content`, `structure`, block definitions, templates or data sources
-  are copied onto a custom post.
+  Page layout and sources stay on the defining page. An explicit Post Content
+  field can hold an independently authored article layout.
 - `postTypeProjection` on a published snapshot: `{ fields, schema }`, the index
   page's compiled post dependencies and detail schema signature. This allows
   the normal post mirror to include dynamic values in index metadata without
   changing the public renderer's post-source contract.
 
 Detail block schemas define editable text, richtext, image, number, boolean,
-option and repeated content fields. `postField` optionally binds a local schema
+option, repeated content and Post Content fields. `postField` optionally binds a local schema
 field to a semantic post path; otherwise its schema key is the field identity.
 `editable: false` and `private: true` fields are not editable. Post-source field
 references in detail templates supply additional inferred fields. Page-owned
@@ -400,6 +401,23 @@ publication validate against the published defining page; publication fails
 with a visible reason if the page/type/schema is unavailable or incompatible.
 History, compare, draft restore, discard, scheduling and unpublish remain source
 versus snapshot operations. No migration/backfill of legacy posts is performed.
+
+### Post Content fields
+
+A marked detail block can expose a `postContent` input under a semantic field
+key such as `articleLayout`. Its value is `{ content, structure }`, the article's
+block snapshots and rows using the same layout shape as a standard post.
+The field starts empty. Editors can add Post blocks, configure their values,
+move them and remove them without editing the defining page. Nested Post
+Content inputs are unsupported. Changes to these blocks are staged until the
+post is saved.
+
+Render the input with `{{{#renderBlocks {"field":"articleLayout"} }}}`. The
+detail binding selects that value from the canonical entry. The public
+renderer uses the existing nested block renderer, while the Hub preview uses
+the entry's draft value. Shared header, related articles and site chrome
+remain detail blocks. The layout counts toward the existing 200 KB post
+limit. Index templates cannot project it into KV metadata.
 
 ### Type-specific index metadata
 

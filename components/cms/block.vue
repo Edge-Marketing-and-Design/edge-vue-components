@@ -13,6 +13,7 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  allowPostContent: Boolean,
   contentEditorAdapter: {
     type: Object,
     default: null,
@@ -2788,7 +2789,7 @@ const aiFieldOptions = computed(() => {
       type: entry.meta?.type || 'text',
       picker: entry.meta?.picker || '',
     }))
-    .filter(option => option.type !== 'image' && option.type !== 'color' && option.picker !== 'video' && option.picker !== 'link' && !/url/i.test(option.id) && !/color/i.test(option.id))
+    .filter(option => option.type !== 'postContent' && option.type !== 'image' && option.type !== 'color' && option.picker !== 'video' && option.picker !== 'link' && !/url/i.test(option.id) && !/color/i.test(option.id))
 })
 
 const selectedAiFieldIds = computed(() => {
@@ -2978,6 +2979,7 @@ const getTagsFromPosts = computed(() => {
       @focusout="previewToolbarFocused = $event.currentTarget.contains($event.relatedTarget)"
       @click.capture="openEditor($event)"
     >
+      <slot v-if="canShowPreviewToolbar" name="preview-edit-header" :open-editor="openPreviewFieldEditor" />
       <!-- Content -->
       <div class="relative z-0" :class="props.editMode && props.overrideClicksInEditMode ? 'pointer-events-none' : ''">
         <edge-cms-block-api :draft-post-preview="props.draftPostPreview" :site-id="props.siteId" :route-last-segment="props.routeLastSegment" :theme="props.theme" :content="displayRenderBlock.content" :template-version="displayRenderBlock.templateVersion" :template="displayRenderBlock.template" :schema="displayRenderBlock.schema" :data-sources="displayRenderBlock.dataSources" :values="displayRenderBlock.values" :meta="displayRenderBlock.meta" :viewport-mode="props.viewportMode" :render-context="effectiveRenderContext" :standalone-preview="props.standalonePreview" :preview-auth-logged-in="props.previewAuthLoggedIn" />
@@ -3004,7 +3006,7 @@ const getTagsFromPosts = computed(() => {
           </div>
         </div>
       </div>
-      <slot v-if="canShowPreviewToolbar" name="preview-edit-control" :open-editor="openPreviewFieldEditor">
+      <slot v-if="canShowPreviewToolbar && !$slots['preview-edit-header']" name="preview-edit-control" :open-editor="openPreviewFieldEditor">
         <div
           ref="previewToolbarRef"
           data-cms-block-control
@@ -3683,6 +3685,7 @@ const getTagsFromPosts = computed(() => {
                           :richtext-auto-height="editableMetaEntries.length === 1 && entry.meta?.type === 'richtext'"
                           :show-richtext-image-toggle="showRichtextImageToggle"
                           :show-richtext-article-tools="showRichtextArticleTools"
+                          :allow-post-content="props.allowPostContent"
                           :label="genTitleFromField(entry)"
                           :placeholder="entry.meta?.placeholder || ''"
                         />
@@ -3951,6 +3954,7 @@ const getTagsFromPosts = computed(() => {
                         :richtext-auto-height="editableMetaEntries.length === 1 && entry.meta?.type === 'richtext'"
                         :show-richtext-image-toggle="showRichtextImageToggle"
                         :show-richtext-article-tools="showRichtextArticleTools"
+                        :allow-post-content="props.allowPostContent"
                         :label="genTitleFromField(entry)"
                         :placeholder="entry.meta?.placeholder || ''"
                       />

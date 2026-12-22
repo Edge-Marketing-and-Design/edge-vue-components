@@ -124,7 +124,11 @@ library block or any page. Ordinary page instances still use released inputs.
 Each input is `{ type, label, value, ... }`.
 
 - **Types:** `text`, `textarea`, `richtext`, `number`, `image`, `option`,
-  `publication` and `array`.
+  `publication`, `array` and `postContent`.
+- **Post Content** is available on a marked custom post detail block. The
+  editor stores an article-specific `{ content, structure }` value. The
+  [CMS posts contract](../cms-posts/README.md#post-content-fields) covers
+  rendering, validation and metadata.
 - **Arrays** carry an item `schema` and an array `value`.
 - **Optional keys:** `validation` (`required`, `min`, `max`), `option`,
   `picker` (`video` or `link`; Input types, below) and `tags`.

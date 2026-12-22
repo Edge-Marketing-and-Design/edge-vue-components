@@ -1,6 +1,6 @@
 <script setup>
 import { useVModel } from '@vueuse/core'
-import { ImagePlus, Link2, TriangleAlert, Video, X } from 'lucide-vue-next'
+import { ImagePlus, Layers, Link2, TriangleAlert, Video, X } from 'lucide-vue-next'
 import {
   applyCloudflareVideoOptions,
   buildCloudflareVideoIframe,
@@ -53,6 +53,7 @@ const props = defineProps({
     required: false,
     default: false,
   },
+  allowPostContent: Boolean,
   richtextAutoHeight: {
     type: Boolean,
     required: false,
@@ -82,6 +83,7 @@ const richtextEnabledToggles = computed(() => {
 const state = reactive({
   mounted: false,
   imageOpen: false,
+  postContentOpen: false,
   videoOpen: false,
   videoError: '',
   linkOther: false,
@@ -347,7 +349,30 @@ onBeforeMount(async () => {
 
 <template>
   <div v-if="state.mounted">
-    <div v-if="isVideoPicker" class="space-y-2">
+    <div v-if="props.type === 'postContent'" class="space-y-2">
+      <div class="text-sm font-medium text-foreground">{{ label }}</div>
+      <Dialog v-if="props.allowPostContent" v-model:open="state.postContentOpen">
+        <DialogTrigger as-child>
+          <edge-shad-button type="button" variant="outline" class="gap-2">
+            <Layers class="size-4" />
+            {{ modelValue?.content?.length ? 'Edit article blocks' : 'Add article blocks' }}
+          </edge-shad-button>
+        </DialogTrigger>
+        <DialogContent class="flex max-h-[90dvh] w-11/12 flex-col sm:max-w-5xl">
+          <edge-cms-post-content-editor
+            v-if="state.postContentOpen"
+            :label="label"
+            :model-value="modelValue"
+            :site="site"
+            :theme="embeddedBlockTheme"
+            @apply="value => { modelValue = value; state.postContentOpen = false }"
+            @cancel="state.postContentOpen = false"
+          />
+        </DialogContent>
+      </Dialog>
+      <p v-else class="text-sm text-muted-foreground">Article blocks are edited on each post.</p>
+    </div>
+    <div v-else-if="isVideoPicker" class="space-y-2">
       <div class="text-sm font-medium text-foreground">
         {{ label }}
       </div>
@@ -603,6 +628,18 @@ onBeforeMount(async () => {
     </div>
     <div v-else-if="props.type === 'array'">
       <edge-shad-tags v-model="modelValue" :label="label" :name="field" />
+    </div>
+    <div v-else-if="props.type === 'boolean'">
+      <edge-shad-checkbox
+        :name="props.field"
+        :model-value="modelValue === true"
+        @update:model-value="value => modelValue = value === true"
+      >
+        {{ props.label }}
+      </edge-shad-checkbox>
+      <p v-if="props.schema?.description" class="mt-1 text-xs text-muted-foreground">
+        {{ props.schema.description }}
+      </p>
     </div>
     <div v-else-if="props.type === 'number'">
       <edge-shad-number v-model="modelValue" :name="field" :label="label" />
