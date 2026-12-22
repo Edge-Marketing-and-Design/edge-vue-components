@@ -255,14 +255,13 @@ test('empty entry previews use defaults only and store nothing', { skip: noPostT
   const body = buildPostEntryPreviewBlock(definition, 'storyBody', empty)
   const html = await renderTemplateAsync(body.template, body.values, body.meta, { templateVersion: 2, schema: body.schema, dataSources: body.dataSources })
   assert.doesNotMatch(html, /goes here/)
-  assert.match(html, /<p>/)
+  assert.match(html, /<div class="prose max-w-none"><\/div>/)
   assert.doesNotMatch(html, /&lt;p|\{<p|<\/p>\}/)
   assert.deepEqual(empty, original)
   assert.throws(() => buildTypedPost({ page: definition, pageId: 'stories', post: empty }), /required/)
   const highlights = buildPostEntryPreviewBlock(definition, 'storyHighlights', empty)
   const cards = await renderTemplateAsync(highlights.template, highlights.values, highlights.meta, { templateVersion: 2, schema: highlights.schema, dataSources: highlights.dataSources })
-  assert.match(cards, /title/)
-  assert.match(cards, /description/)
+  assert.doesNotMatch(cards, />title<|>description</)
 })
 
 test('the review fixtures contain distinct editable blocks and render real rich text cleanly', { skip: noPostTypeSeed }, async () => {
