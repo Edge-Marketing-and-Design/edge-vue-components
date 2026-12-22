@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { safeParseTagConfig } from '../lib/cmsTagConfig.js'
 
 const loadBlockEditorModel = () => {
   const source = readFileSync(new URL('../composables/useCmsBlockEditorModel.js', import.meta.url), 'utf8')
@@ -73,4 +75,28 @@ test('a custom post entry orders fields as the block template does, not by schem
   assert.equal(unwrapPreparedPostTemplate(template), template, 'an ordinary block template is unchanged')
   const order = [...unwrapped.matchAll(/\{\{\s*(?:richtext\()?(\w+)/g)].map(match => match[1]).filter(name => name in schema)
   assert.deepEqual([...new Set(order)], ['body', 'songTitle', 'button1Url', 'button1Text'])
+})
+
+const blockSource = readFileSync(new URL('../components/cms/block.vue', import.meta.url), 'utf8')
+const findFields = runInNewContext(`
+  ${blockSource.slice(blockSource.indexOf('function findMatchingBrace('), blockSource.indexOf('const BLOCK_EDITOR_IGNORED_TAG_TYPES ='))}
+  ${blockSource.slice(blockSource.indexOf('const expressionMatchesTemplateV2Field ='), blockSource.indexOf('const modelValue ='))}
+  extractTemplateV2FieldsInOrder
+`, { safeParseTagConfig })
+
+test('a named current-post source orders Field Notes inputs by the placed template', () => {
+  const template = `{{#for entry in source("currentPost")}}
+    {{{#if {"cond":"item.leadImage"} }}}<img src="{{ item.leadImage }}" alt="{{ default(item.leadImageAlt, item.title) }}">{{{/if}}}
+    <figcaption>{{ item.leadImageCaption }}</figcaption>
+    <div>{{ richtext(item.lead) }}</div><div>{{ richtext(item.body) }}</div>
+  {{/for}}`
+  const fields = ['body', 'leadImage', 'leadImageAlt', 'lead', 'leadImageCaption']
+  const dataSources = { currentPost: { type: 'collection', path: 'posts', queryItems: { name: '{routeLastSegment}' } } }
+  const ordered = findFields(unwrapPreparedPostTemplate(template, dataSources, fields), fields)
+  assert.deepEqual(Array.from(ordered), ['leadImage', 'leadImageAlt', 'leadImageCaption', 'lead', 'body'])
+})
+
+test('earliest references order inputs across interpolation and directive forms', () => {
+  const template = '{{ summary }}{{{#renderBlocks {"field":"articleLayout"} }}}{{{#text {"field":"summary"} }}}'
+  assert.deepEqual(Array.from(findFields(template, ['articleLayout', 'summary'])), ['summary', 'articleLayout'])
 })

@@ -110,6 +110,7 @@
         "edge/components/cms/blockEditor.vue",
         { "path": "edge/components/cms/block.vue", "diffPattern": "isOwnDefinitionPreview|OWN_DEFINITION_PREVIEW_IDS|loadSourceBlockDoc|blockContentSourceDoc|orderedMeta|getAuthoredFieldMeta" },
         "edge/components/cms/blockInput.vue",
+        "edge/composables/useCmsBlockEditorModel.js",
         "edge/components/cms/mediaManager.vue",
         "edge/lib/cmsVideo.js"
       ],
@@ -325,6 +326,9 @@
       "code": [
         "edge/components/cms/typedPosts.vue",
         "edge/components/cms/postContentEditor.vue",
+        "edge/components/cms/pageColumnBlocks.vue",
+        "edge/components/cms/pageRowLayoutPicker.vue",
+        "edge/lib/cmsRowLayouts.js",
         { "path": "edge/components/cms/blockEditor.vue", "diffPattern": "postContent|Post Content" },
         { "path": "edge/components/cms/blockInput.vue", "diffPattern": "postContent|PostContent" },
         { "path": "edge/components/cms/block.vue", "diffPattern": "customPost|contentEditorAdapter|preview-edit-control|draftPostPreview" },
@@ -338,7 +342,7 @@
         { "path": "functions/cms.js", "diffPattern": "useForCustomPost|previous: draftData" },
         "edge/components/cms/postTypeSettings.vue",
         { "path": "edge/components/cms/menu.vue", "diffPattern": "edge-cms-post-type-settings|preparePostTypePageForEditor" },
-        { "path": "edge/components/cms/page.vue", "diffPattern": "templateTypeIncludesPost|edge-cms-post-type-settings|draftPostPreview|preparePostTypePageForEditor" },
+        { "path": "edge/components/cms/page.vue", "diffPattern": "templateTypeIncludesPost|edge-cms-post-type-settings|draftPostPreview|preparePostTypePageForEditor|row-layout-picker|page-column-blocks" },
         { "path": "edge/components/cms/site.vue", "diffPattern": "customPostTypes|menuTitle|titles\\.get|titles\\.set|titles\\.has|draftPostPreview|preparePostTypePageForEditor" },
         "edge/components/cms/postEventFields.vue",
         "edge/components/cms/postPublishing.vue",

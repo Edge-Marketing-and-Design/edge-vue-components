@@ -2,7 +2,8 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-22, per-entry Post Content and draft rendering; post list metadata remains unchanged
+Last verified: 2026-12-22, per-entry Post Content, full-screen row and column
+editing, and draft rendering
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a
@@ -410,9 +411,12 @@ block snapshots and rows using the same layout shape as a standard post.
 The field starts empty. Editors can add Post blocks, configure their values,
 move them and remove them without editing the defining page. A block with a
 single Post Content input opens the article editor directly. Blocks with
-additional fields use the standard field editor. Nested Post
-Content inputs are unsupported. Changes to these blocks are staged until the
-post is saved.
+additional fields use the standard field editor to open it. The full-screen
+article editor shares the page editor's row layout picker and sortable block
+lists. **Add Row** supports single and split columns, and blocks can move
+between columns or rows in the same article. Empty columns remain available
+as drop targets. Nested Post Content inputs are unsupported. Changes to these
+blocks are staged until the post is saved.
 
 Render the input with `{{{#renderBlocks {"field":"articleLayout"} }}}`. The
 detail binding selects that value from the canonical entry. The public

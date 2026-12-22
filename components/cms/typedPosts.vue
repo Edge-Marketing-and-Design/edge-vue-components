@@ -495,11 +495,11 @@ const liveUrl = computed(() => {
       </template>
       <template #main="slot">
         <div class="p-5">
-          <div class="min-w-0 space-y-4">
+          <div class="w-full min-w-0 space-y-4">
             <p class="px-1 text-xs text-muted-foreground">
               Select an area below to edit its content.
             </p>
-            <div v-for="row in blockRows" :key="row.id" class="grid grid-cols-6" :class="[row.width, row.tailwindClasses]" :style="{ gap: `${Number(row.gap || 4) * 0.25}rem`, paddingTop: `${Number(row.paddingTop || 0) * 0.25}rem`, paddingBottom: `${Number(row.paddingBottom || 0) * 0.25}rem`, alignItems: row.verticalAlign || 'start' }">
+            <div v-for="row in blockRows" :key="row.id" class="mx-auto grid w-full grid-cols-6" :class="[row.width, row.tailwindClasses]" :style="{ gap: `${Number(row.gap || 4) * 0.25}rem`, paddingTop: `${Number(row.paddingTop || 0) * 0.25}rem`, paddingBottom: `${Number(row.paddingBottom || 0) * 0.25}rem`, alignItems: row.verticalAlign || 'start' }">
               <div v-for="column in row.columns" :key="column.id" class="min-w-0 space-y-3" :style="{ gridColumn: `span ${Math.min(6, Math.max(1, Number(column.span) || 6))}` }">
                 <div v-for="id in column.blocks" :key="id" class="group relative overflow-hidden rounded-md border border-border" :class="blockFields(id).length ? 'ring-primary/0 transition hover:ring-2 hover:ring-primary/40' : ''">
                   <edge-cms-block

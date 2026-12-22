@@ -215,10 +215,16 @@ form; outside addresses (`https://`, `mailto:`, `tel:`, `#section`) are kept.
 
 ### Embedded article blocks
 
+In a detail block's current-post loop, the Hub orders editable inputs by
+where the template first references them. A named current-post source and
+the loop's `item` references use the same ordering.
+
 A custom post's marked detail block can expose a `postContent` input, such as
 `articleLayout`. Use `{{{#renderBlocks {"field":"articleLayout"} }}}` to render
 its entry-owned block snapshots and rows. This layout is available on the
-canonical detail entry and excluded from list metadata.
+canonical detail entry and excluded from list metadata. In the full-screen
+Post Content editor, authors use the page row layout picker to insert single
+or split columns and can drag article blocks between columns.
 
 A richtext Article field can interleave prose with static Template v2 block
 snapshots. Use the article toolbar's Insert or edit CMS block; array fields

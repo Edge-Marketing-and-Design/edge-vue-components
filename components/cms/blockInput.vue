@@ -358,17 +358,15 @@ onBeforeMount(async () => {
             {{ modelValue?.content?.length ? 'Edit article blocks' : 'Add article blocks' }}
           </edge-shad-button>
         </DialogTrigger>
-        <DialogContent class="flex max-h-[90dvh] w-11/12 flex-col sm:max-w-5xl">
-          <edge-cms-post-content-editor
-            v-if="state.postContentOpen"
-            :label="label"
-            :model-value="modelValue"
-            :site="site"
-            :theme="embeddedBlockTheme"
-            @apply="value => { modelValue = value; state.postContentOpen = false }"
-            @cancel="state.postContentOpen = false"
-          />
-        </DialogContent>
+        <edge-cms-post-content-editor
+          v-if="state.postContentOpen"
+          :label="label"
+          :model-value="modelValue"
+          :site="site"
+          :theme="embeddedBlockTheme"
+          @apply="value => { modelValue = value; state.postContentOpen = false }"
+          @cancel="state.postContentOpen = false"
+        />
       </Dialog>
       <p v-else class="text-sm text-muted-foreground">Article blocks are edited on each post.</p>
     </div>
