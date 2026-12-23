@@ -636,7 +636,7 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="isManagedTemplate" class="mb-3 text-sm text-muted-foreground">
             Keep <code v-text="props.managedTemplate.requiredLink" /> in the HTML button link and the plain-text body.
-            Edit the logo, copy, and styles in the HTML template.
+            The preview includes a sample six-digit code. Edit its copy and styles inside the sign-in code section.
           </p>
           <div class="grid gap-4" :class="state.helpOpen ? 'xl:grid-cols-[minmax(0,1fr)_300px]' : 'xl:grid-cols-1'">
             <div class="space-y-4">
@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
                       <TabsTrigger value="text" class="h-7 text-xs text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
                         Plain Preview
                       </TabsTrigger>
-                      <TabsTrigger v-if="!isManagedTemplate" value="sampleData" class="h-7 text-xs text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
+                      <TabsTrigger value="sampleData" class="h-7 text-xs text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
                         Sample Data
                       </TabsTrigger>
                     </TabsList>
@@ -684,6 +684,7 @@ onBeforeUnmount(() => {
                       :theme="edgeGlobal.isDarkMode() ? 'vs-dark' : 'vs'"
                       language="json"
                       :options="{
+                        readOnly: isManagedTemplate,
                         automaticLayout: true,
                         formatOnType: false,
                         formatOnPaste: false,
