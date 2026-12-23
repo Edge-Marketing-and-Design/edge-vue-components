@@ -15,6 +15,7 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  receiptTemplate: { type: Object, default: null },
   managedTemplate: {
     type: Object,
     default: null,
@@ -85,7 +86,7 @@ const state = reactive({
   editorTab: 'settings',
   previewTab: 'html',
   sampleDataText: JSON.stringify(sampleData, null, 2),
-  managedTemplateDoc: null,
+  managedDocs: {},
   managedTemplateError: '',
   saveError: '',
 })
@@ -99,12 +100,12 @@ const collectionPath = computed(() =>
 const collectionData = computed(() =>
   collectionPath.value ? (edgeFirebase.data?.[collectionPath.value] || {}) : {},
 )
+const managed = computed(() => [props.managedTemplate, props.receiptTemplate].filter(Boolean))
 const templates = computed(() => {
   const items = Object.entries(collectionData.value)
     .map(([docId, doc]) => ({ ...doc, docId: doc?.docId || docId }))
-    .filter(template => template.docId !== props.managedTemplate?.docId)
-  if (state.managedTemplateDoc)
-    items.push(state.managedTemplateDoc)
+    .filter(template => !managed.value.some(item => item.docId === template.docId))
+  items.push(...Object.values(state.managedDocs))
   return items
     .sort((a, b) => {
       if (a.docId === DEFAULT_TEMPLATE_ID)
@@ -125,13 +126,13 @@ const protectedTemplateIds = computed(() => {
   return new Set([
     DEFAULT_TEMPLATE_ID,
     ...configuredIds,
-    props.managedTemplate?.docId,
+    ...managed.value.map(item => item.docId),
   ].map(id => String(id || '').trim()).filter(Boolean))
 })
 const isProtectedTemplate = computed(() =>
   protectedTemplateIds.value.has(String(state.workingTemplate?.docId || '').trim()),
 )
-const isManagedTemplate = computed(() => Boolean(props.managedTemplate && state.workingTemplate?.docId === props.managedTemplate.docId))
+const isManagedTemplate = computed(() => managed.value.find(item => item.docId === state.workingTemplate?.docId))
 const activeEditorValue = computed({
   get: () => state.editorTab === 'text' ? state.workingTemplate.text : state.workingTemplate.html,
   set: (value) => {
@@ -144,7 +145,7 @@ const activeEditorValue = computed({
 const activeEditorLanguage = computed(() => state.editorTab === 'text' ? 'plaintext' : 'html')
 const previewSampleData = computed(() => {
   if (isManagedTemplate.value)
-    return state.managedTemplateDoc?.sampleData || {}
+    return state.managedDocs[isManagedTemplate.value.docId]?.sampleData || {}
   try {
     const parsed = JSON.parse(state.sampleDataText || '{}')
     return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : sampleData
@@ -405,22 +406,21 @@ const selectTemplate = (template) => {
   applyWorkingTemplate(template)
 }
 
-watch([() => props.managedTemplate, organizationId], async ([managed, orgId], _previous, onCleanup) => {
+watch([managed, organizationId], async ([items, orgId], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
-  state.managedTemplateDoc = null
+  state.managedDocs = {}
   state.managedTemplateError = ''
-  if (!managed || !orgId)
-    return
-  try {
-    const template = await managed.load(orgId)
-    if (active)
-      state.managedTemplateDoc = template
-  }
-  catch {
-    if (active)
-      state.managedTemplateError = 'The sign-in email template could not be loaded.'
-  }
+  if (!orgId) return
+  await Promise.all(items.map(async (item) => {
+    try {
+      const template = await item.load(orgId)
+      if (active) state.managedDocs[item.docId] = template
+    }
+    catch {
+      if (active) state.managedTemplateError = 'Unable to load the ' + item.docId + ' template.'
+    }
+  }))
 }, { immediate: true })
 
 const ensureDefaultTemplate = async () => {
@@ -473,9 +473,9 @@ const saveTemplate = async () => {
   try {
     if (isManagedTemplate.value) {
       const orgId = organizationId.value
-      const saved = await props.managedTemplate.save(orgId, payload)
+      const saved = await isManagedTemplate.value.save(orgId, payload)
       if (organizationId.value === orgId)
-        state.managedTemplateDoc = saved
+        state.managedDocs[payload.docId] = saved
     }
     else {
       const result = await edgeFirebase.storeDoc(collectionPath.value, payload, payload.docId)
@@ -634,7 +634,10 @@ onBeforeUnmount(() => {
           <p v-if="state.saveError" role="alert" class="mb-3 text-sm text-red-700 dark:text-red-300">
             {{ state.saveError }}
           </p>
-          <p v-if="isManagedTemplate" class="mb-3 text-sm text-muted-foreground">
+          <p v-if="isManagedTemplate?.docId === 'payment-receipt'" class="mb-3 text-sm text-muted-foreground">
+            Sent to the buyer after a successful payment. Keep <code v-text="'{{amountPaid}}'" /> in both versions. See Sample Data for available fields.
+          </p>
+          <p v-else-if="isManagedTemplate" class="mb-3 text-sm text-muted-foreground">
             Keep <code v-text="props.managedTemplate.requiredLink" /> in the HTML button link and the plain-text body.
             The preview includes a sample six-digit code. Edit its copy and styles inside the sign-in code section.
           </p>
@@ -684,7 +687,7 @@ onBeforeUnmount(() => {
                       :theme="edgeGlobal.isDarkMode() ? 'vs-dark' : 'vs'"
                       language="json"
                       :options="{
-                        readOnly: isManagedTemplate,
+                        readOnly: Boolean(isManagedTemplate),
                         automaticLayout: true,
                         formatOnType: false,
                         formatOnPaste: false,
@@ -693,7 +696,7 @@ onBeforeUnmount(() => {
                     />
                   </template>
                   <div v-else-if="state.editorTab === 'settings'" class="grid gap-4 p-4 md:grid-cols-2">
-                    <edge-shad-input v-model="state.workingTemplate.name" name="email-template-name" label="Name" :disabled="isManagedTemplate" />
+                    <edge-shad-input v-model="state.workingTemplate.name" name="email-template-name" label="Name" :disabled="Boolean(isManagedTemplate)" />
                     <edge-shad-input v-model="state.workingTemplate.subject" name="email-template-subject" label="Subject" />
                     <div class="w-full md:col-span-2">
                       <label class="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">Template ID</label>

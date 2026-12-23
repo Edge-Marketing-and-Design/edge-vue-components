@@ -1,0 +1,15 @@
+{
+  "docId": "sign-in-link",
+  "name": "Sign-in Link",
+  "subject": "Your {{siteName}} sign-in link",
+  "html": "<div style=\"background:#f2f5f4;padding:32px 16px;font-family:Arial,Helvetica,sans-serif;color:#183e43\"><div style=\"max-width:520px;margin:auto;background:#fff;border:1px solid #d6e1de;border-top:4px solid #729b61;border-radius:8px;padding:32px\"><img src=\"{{siteLogo}}\" alt=\"{{siteName}}\" width=\"184\" style=\"max-width:100%;height:auto\"><h1 style=\"font-size:26px;margin:28px 0 12px\">Sign in to {{siteName}}</h1><p style=\"line-height:1.6\">Use the link below to finish signing in or setting up your account.</p><p style=\"margin:26px 0\"><a href=\"{{signInLink}}\" style=\"display:inline-block;background:{{siteColor}};color:#fff;padding:14px 22px;border-radius:6px;text-decoration:none;font-weight:bold\">Sign in</a></p>{{#signInCode}}<div style=\"margin:24px 0;padding:18px;background:#f2f5f4;border-radius:6px\"><p style=\"margin:0 0 8px\">Or enter this code on the sign-in screen within 5 minutes.</p><strong style=\"font-size:24px;letter-spacing:0.18em\">{{signInCode}}</strong></div>{{/signInCode}}<p style=\"font-size:14px;color:#526466;line-height:1.6\">If you didn’t request this email, you can ignore it.</p></div></div>",
+  "text": "Sign in to {{siteName}}\n\nUse this link to finish signing in or setting up your account:\n{{signInLink}}\n\n{{#signInCode}}Or enter this code on the sign-in screen within 5 minutes:\n{{signInCode}}\n\n{{/signInCode}}If you didn’t request this email, you can ignore it.",
+  "sampleData": {
+    "signInLink": "https://example.com/sign-in",
+    "signInCode": "123456",
+    "siteLogo": "",
+    "siteName": "Your site",
+    "siteColor": "#17474c"
+  },
+  "systemDefault": true
+}

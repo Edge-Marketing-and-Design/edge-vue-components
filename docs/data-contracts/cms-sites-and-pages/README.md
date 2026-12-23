@@ -773,3 +773,10 @@ configuration and registry writes cannot form one cross-service transaction;
 a subsequent/retried registry event converges on the latest required hosts.
 Deploying the code alone does not run a global repair: a subsequent registry
 write performs the reconciliation. Source changes do not alter production data.
+
+## Site email delivery
+
+The optional site setting `useOrganizationEmail` defaults to false.
+Publishing it selects the organization sender for visitor emails.
+See the [transactional email contract](../email-templates/README.md#transactional-email-delivery)
+for domain selection, verification and fallback.

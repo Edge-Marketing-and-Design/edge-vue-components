@@ -3,6 +3,29 @@
   "version": 1,
   "areas": [
     {
+      "id": "sign-in-email",
+      "name": "Organization sign-in email templates and opt-in delivery",
+      "code": [
+        "edge/components/emailDelivery.vue",
+        "edge/components/emailTemplates.vue",
+        "edge/functions/paymentReceipt.js",
+        "edge/functions/helpers/paymentReceipt.js",
+        "edge/functions/assets/payment-receipt.json",
+        "edge/functions/emailDelivery.js",
+        "edge/functions/helpers/emailDelivery.js",
+        { "path": "edge/functions/cms.js", "diffPattern": "provisionSite|sendEmail" },
+        { "path": "edge/components/cms/siteSettingsForm.vue", "diffPattern": "email-delivery" },
+        "edge/functions/edgeSignIn.js",
+        "edge/functions/emailSignInService.js",
+        "edge/functions/helpers/emailSignInTemplate.js",
+        "edge/functions/assets/edge-sign-in-link.json",
+        { "path": "edge/components/organizationSettings.vue", "diffPattern": "SignIn|signIn" }
+      ],
+      "documents": [
+        { "path": "edge/docs/data-contracts/email-templates/README.md", "says": "Every org sees a protected default. Delivery requires explicit origin mappings, a code secret, and public renderer activation." }
+      ]
+    },
+    {
       "id": "site-review",
       "name": "Hub Site Review and non-destructive archive",
       "code": [

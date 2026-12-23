@@ -131,7 +131,10 @@ For an event registration rollout, confirm the event has its own Inbox
 folder. Turn on **Sandbox mode** for the Stripe account (Organization Settings
 → Integrations → Payments) to verify that a cancelled or unpaid checkout
 creates no submission, and that a verified payment appears once, marked
-Sandbox. Sandbox orders don't use up live tickets. Sandbox mode applies to
+Sandbox. Only live payments generate buyer receipts. Check the organization's
+Payment Receipt template and the site's sender before accepting payments.
+For subscriptions, include `invoice.payment_succeeded` on the Stripe webhook.
+Sandbox orders don't use up live tickets. Sandbox mode applies to
 every published event on that account, so confirm it is off before launch.
 Test the configured ticket limits with a multi-ticket order and a second
 buyer. An abandoned draft releases its seats after 15 minutes; after a
@@ -180,6 +183,16 @@ step beneath that event's own URL, not to a site-root registration page.
    person steps and who did them, MyStats, the scheduled search health
    tasks, and what is still open. Keep
    `launch-results.json` beside it so a later re-check can compare.
+
+## Optional transactional email delivery
+
+For organizations using Cloudflare delivery, confirm the first published
+domain is the intended visitor sender. Publishing requests the corresponding
+`notify` subdomain. A person can select **Use organization email settings**
+under Site Settings → Email Delivery before publishing to inherit the
+organization sender instead. After launch, ask the administrator to verify
+the published sender there. **Check again** can provision DNS records and
+**Send test email** sends real mail to the administrator.
 
 ## Optional frontend cache integration
 

@@ -251,6 +251,10 @@ attendee data. Existing `event.registrationUrl` remains an external link
 for posts without a new configuration. Changing schema labels does not
 change the event post ID or the inbox folder. The editor owns registration
 settings; generic post agent operations do not configure payments.
+A confirmed live paid event queues one [payment receipt](../email-templates/README.md#payment-receipts)
+for the buyer in the order confirmation transaction. Free and sandbox
+registrations skip buyer mail. The internal Inbox notification is separate.
+
 Free and paid events require their own fields. No registration form can be
 published or accepted using fields from a detail block, even for an
 already-published event.

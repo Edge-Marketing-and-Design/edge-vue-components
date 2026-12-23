@@ -100,6 +100,7 @@ const fixture = () => {
   const sessions = new Map()
   const context = {
     ...crypto,
+    ...requireFunction('./helpers/paymentReceipt'),
     Buffer,
     process: { env: { CMS_PAYMENT_INTEGRATIONS_KEY: 'a'.repeat(64), CMS_EVENT_REGISTRATION_INTAKE_KEY: 'b'.repeat(64) } },
     Date: FakeDate,
@@ -439,6 +440,11 @@ test('a mixed order walks each step, charges Hub prices, and reaches the Inbox o
   assert.equal(Object.keys(stored('inventory/paid').holds).length, 0)
   assert.equal(stored(`event-orders/${draft.orderId}`).attendees.length, 0)
   assert.equal(eventMail.length, 1)
+  const receipts = [...docs.entries()].filter(([key]) => key.startsWith('cms-private-payment-receipts/'))
+  assert.equal(receipts.length, 1)
+  assert.equal(receipts[0][1].recipient, buyer.email)
+  assert.equal(receipts[0][1].amount, 9019)
+  assert.match(receipts[0][1].description, /2 × General, 1 × VIP/)
   assert.equal(effects.length, 0, 'never grants site membership')
   await assert.rejects(start('paid', [{ tierId: 'general', quantity: 1 }], '000000000002'), { code: 'resource-exhausted', message: 'General is sold out.' })
 })
@@ -582,4 +588,32 @@ test('an order of only free tiers skips payment but still uses its ticket limit'
   assert.equal(inbox(draft.orderId).payment, undefined)
   assert.equal(stored('inventory/paid').counts.basic, 4)
   await assert.rejects(start('paid', [{ tierId: 'basic', quantity: 2 }], '000000000002'), { message: 'Only 1 left for Basic.' })
+})
+
+test('live checkout and recurring invoices queue one buyer receipt per payment without changing access on invoices', async () => {
+  const { docs, add, call, hook, effects } = fixture()
+  await add(acctA, { live: liveA, sandbox: false })
+  await call('setRestrictedStripeConnection', { siteId: 'site', connectionId: 'one' })
+  const metadata = { orgId: 'org', siteId: 'site', audienceUserId: 'free', ruleId: 'plan', paymentConnectionId: 'one', stripePriceTitle: 'Annual access' }
+  const args = { query: { orgId: 'org', connectionId: 'one' }, secret: liveA.webhookSecret, livemode: true }
+  const checkout = { id: 'cs_1', amount_total: 1250, currency: 'usd', customer_details: buyer, mode: 'subscription', invoice: 'in_1' }
+  const receipts = () => [...docs.entries()].filter(([key]) => key.startsWith('cms-private-payment-receipts/')).map(([, value]) => value)
+  await hook({ ...args, metadata, session: checkout, paymentStatus: 'unpaid' })
+  assert.equal(receipts().length, 0)
+  await hook({ ...args, metadata, session: checkout })
+  assert.equal(receipts().length, 1)
+  const prior = effects.length
+  const invoice = id => hook({ ...args, type: 'invoice.payment_succeeded', session: {
+    id, object: 'invoice', status: 'paid', amount_paid: 1250, currency: 'usd', customer_email: buyer.email,
+    parent: { subscription_details: { metadata } },
+  } })
+  await invoice('in_1')
+  await invoice('in_2')
+  await invoice('in_2')
+  assert.equal(effects.length, prior)
+  assert.equal(receipts().length, 2)
+  assert.equal(receipts()[1].description, 'Annual access')
+  assert.equal(receipts()[1].recipient, buyer.email)
+  await hook({ ...args, metadata, session: { ...checkout, mode: 'payment', invoice: null, id: 'cs_single' } })
+  assert.equal(receipts().length, 3)
 })

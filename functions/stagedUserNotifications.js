@@ -1,4 +1,3 @@
-const axios = require('axios')
 const {
   logger,
   db,
@@ -6,8 +5,7 @@ const {
   Firestore,
 } = require('./config.js')
 
-const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || ''
-const SENDGRID_FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || ''
+const { sendEmail } = require('./helpers/emailDelivery')
 const FIREBASE_WEBHOOK_BASE_URL = String(process.env.FIREBASE_WEBHOOK_BASE_URL || '').trim()
 
 const normalizeEmail = (value) => {
@@ -117,14 +115,7 @@ const buildSignupUrl = (stagedId) => {
   return `${baseUrl}/app/signup/?reg-code=${encodeURIComponent(String(stagedId || '').trim())}`
 }
 
-const sendStagedUserInviteEmail = async ({ to, orgName, signupUrl }) => {
-  if (!SENDGRID_API_KEY || !SENDGRID_FROM_EMAIL) {
-    return {
-      ok: false,
-      status: null,
-      message: 'SendGrid config missing',
-    }
-  }
+const sendStagedUserInviteEmail = async ({ orgId, to, orgName, signupUrl }) => {
 
   const recipient = normalizeEmail(to)
   if (!recipient) {
@@ -154,23 +145,13 @@ const sendStagedUserInviteEmail = async ({ to, orgName, signupUrl }) => {
   `
 
   try {
-    const response = await axios.post('https://api.sendgrid.com/v3/mail/send', {
-      personalizations: [{ to: [{ email: recipient }], subject }],
-      from: { email: SENDGRID_FROM_EMAIL },
-      content: [
-        { type: 'text/plain', value: textBody },
-        { type: 'text/html', value: htmlBody },
-      ],
-    }, {
-      headers: {
-        Authorization: `Bearer ${SENDGRID_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
+    const response = await sendEmail(db, {
+      orgId, to: [recipient], subject, text: textBody, html: htmlBody,
     })
-
     return {
       ok: true,
-      status: response?.status ?? 202,
+      status: response.status,
+      provider: response.provider,
       message: 'accepted',
       subject,
       recipient,
@@ -180,7 +161,7 @@ const sendStagedUserInviteEmail = async ({ to, orgName, signupUrl }) => {
     const responseStatus = error?.response?.status ?? null
     const responseData = error?.response?.data || {}
     const responseErrors = Array.isArray(responseData?.errors) ? responseData.errors : []
-    const firstMessage = String(responseErrors?.[0]?.message || error?.message || 'SendGrid request failed')
+    const firstMessage = String(responseErrors?.[0]?.message || error?.message || 'Email delivery failed')
     return {
       ok: false,
       status: responseStatus,
@@ -230,7 +211,7 @@ exports.stagedUserInviteEmailOnCreate = onDocumentWritten(
       return
     }
     const orgName = await resolveOrganizationName(orgId)
-    const sendgrid = await sendStagedUserInviteEmail({ to: email, orgName, signupUrl })
+    const sendgrid = await sendStagedUserInviteEmail({ orgId, to: email, orgName, signupUrl })
 
     await stagedSnap.ref.set({
       inviteEmail: {

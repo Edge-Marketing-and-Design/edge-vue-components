@@ -46,8 +46,8 @@ const SITE_AI_TOPIC = 'site-ai-bootstrap'
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || ''
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini'
 const HISTORY_API_KEY = process.env.HISTORY_API_KEY || ''
-const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || ''
-const SENDGRID_FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || ''
+const { sendEmail } = require('./helpers/emailDelivery')
+const { receiptRecord, queueContentReceipt } = require('./helpers/paymentReceipt')
 const CF_ACCOUNT_ID = process.env.CF_ACCOUNT_ID || ''
 const CLOUDFLARE_PAGES_API_TOKEN = process.env.CLOUDFLARE_PAGES_API_TOKEN || ''
 const CLOUDFLARE_PAGES_PROJECT = process.env.CLOUDFLARE_PAGES_PROJECT || ''
@@ -1476,14 +1476,6 @@ const sendContactFormEmail = async ({
   entries,
   orgId,
 }) => {
-  if (!SENDGRID_API_KEY || !SENDGRID_FROM_EMAIL) {
-    logger.error('SendGrid config missing')
-    return {
-      ok: false,
-      status: null,
-      message: 'SendGrid config missing',
-    }
-  }
   const recipients = normalizeEmailList(to)
   if (!recipients.length) {
     return {
@@ -1513,24 +1505,13 @@ const sendContactFormEmail = async ({
   const htmlBody = renderEmailTemplateString(emailTemplate.html || getBuiltInDefaultEmailTemplate().html, [templateContext])
 
   try {
-    const response = await axios.post('https://api.sendgrid.com/v3/mail/send', {
-      personalizations: [{ to: recipients.map(email => ({ email })), subject: renderedSubject }],
-      from: { email: SENDGRID_FROM_EMAIL },
-      reply_to: { email: replyTo || SENDGRID_FROM_EMAIL },
-      content: [
-        { type: 'text/plain', value: renderedText },
-        { type: 'text/html', value: htmlBody },
-      ],
-    }, {
-      headers: {
-        'Authorization': `Bearer ${SENDGRID_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
+    const response = await sendEmail(db, {
+      orgId, to: recipients, replyTo, subject: renderedSubject, text: renderedText, html: htmlBody,
     })
-
     return {
       ok: true,
-      status: response?.status ?? 202,
+      status: response.status,
+      provider: response.provider,
       message: 'accepted',
       recipients,
       emailTemplate: emailTemplate.docId || requestedTemplateId,
@@ -1540,7 +1521,7 @@ const sendContactFormEmail = async ({
     const responseStatus = error?.response?.status ?? null
     const responseData = error?.response?.data || {}
     const responseErrors = Array.isArray(responseData?.errors) ? responseData.errors : []
-    const firstMessage = String(responseErrors?.[0]?.message || error?.message || 'SendGrid request failed')
+    const firstMessage = String(responseErrors?.[0]?.message || error?.message || 'Email delivery failed')
     return {
       ok: false,
       status: responseStatus,
@@ -6113,7 +6094,18 @@ const settleEventOrder = async ({ orgId, refs, connectionId, stripeMode, session
         logger.error('An event payment did not match its order', { orderId: order.orderId })
         return null
       }
-      return confirmEventOrder(transaction, refs, order, inventory, 'paid', session.customer_details?.email || '')
+      const confirmed = confirmEventOrder(transaction, refs, order, inventory, 'paid', session.customer_details?.email || '')
+      if (stripeMode === 'live') {
+        const tickets = confirmed.tickets.map(ticket => `${ticket.quantity} × ${ticket.label}`).join(', ')
+        const receipt = receiptRecord(db, {
+          orgId, siteId: order.siteId, reference: session.id,
+          email: session.customer_details?.email || session.customer_email || confirmed.email,
+          amount: order.amount, currency: order.currency,
+          description: `${order.eventTitle} · ${tickets}`,
+        })
+        if (receipt) transaction.set(receipt.ref, receipt.data)
+      }
+      return confirmed
     }
     if (failed || session.status === 'expired') {
       closeEventOrder(transaction, refs, order, inventory)
@@ -6477,6 +6469,9 @@ const upsertManagedStripeMetadata = async ({ stripe, orgId, siteId, ruleId, prod
 }
 
 const getStripeMetadata = (object = {}) => {
+  const subscription = object.parent?.subscription_details?.metadata || object.subscription_details?.metadata
+  if (object.object === 'invoice' && subscription?.ruleId && subscription?.audienceUserId)
+    return subscription
   if (object?.metadata && typeof object.metadata === 'object' && Object.keys(object.metadata).length)
     return object.metadata
 
@@ -9149,7 +9144,7 @@ exports.restrictedContentStripeWebhook = onRequest(async (req, res) => {
     const bindingRef = getSiteStripeBindingRef(metadataOrgId, metadataSiteId)
     const succeeded = event.type === 'checkout.session.async_payment_succeeded'
     const handlesPayment = ['checkout.session.completed', 'customer.subscription.updated', 'customer.subscription.deleted', 'invoice.payment_failed'].includes(event.type)
-      || (connectionId && succeeded)
+      || succeeded || event.type === 'invoice.payment_succeeded'
     if (!handlesPayment) {
       res.status(200).json({ received: true, ignored: true })
       return
@@ -9171,6 +9166,18 @@ exports.restrictedContentStripeWebhook = onRequest(async (req, res) => {
     const ruleId = String(metadata.ruleId || '').trim()
     const customerId = String(object.customer || '').trim()
 
+    const isCheckout = event.type === 'checkout.session.completed' || succeeded
+    const receiptOnly = event.type === 'invoice.payment_succeeded' || (succeeded && !connectionId)
+    if (audienceUserId && ruleId && (receiptOnly || isCheckout)) {
+      await queueContentReceipt(db, {
+        orgId: metadataOrgId, siteId: metadataSiteId, event, object, metadata,
+        audienceRef: audienceUsersRef.doc(audienceUserId),
+      })
+    }
+    if (receiptOnly) {
+      res.status(200).json({ received: true })
+      return
+    }
     if (customerId && audienceUserId) {
       await audienceUsersRef.doc(audienceUserId).set({
         billingStripeCustomerId: customerId,
@@ -9691,6 +9698,14 @@ const syncSiteDomainRecords = async ({ orgId, siteId, domains, trigger = 'manual
     if (currentPublished.data()?.domainError !== siteError && (currentPublished.data()?.domainError || siteError))
       transaction.set(publishedSiteRef, { domainError: siteError || Firestore.FieldValue.delete() }, { merge: true })
   })
+
+  try {
+    const { provisionSite } = require('./helpers/emailDelivery')
+    await provisionSite(db, normalizedOrgId, normalizedSiteId)
+  }
+  catch (error) {
+    logger.warn('Email domain setup failed', { orgId: normalizedOrgId, siteId: normalizedSiteId, message: error.message })
+  }
 
   const results = retryDomains.map((domain) => {
     return resultsByDomain.get(domain) || {

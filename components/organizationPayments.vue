@@ -360,7 +360,7 @@ watch(() => props.organizationId, () => {
               Add this same address in Stripe for live and again in your sandbox. Each one has its own signing secret. Select
               <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>,
               <code>checkout.session.async_payment_failed</code>, <code>checkout.session.expired</code>,
-              <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>, and <code>invoice.payment_failed</code>.
+              <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>, <code>invoice.payment_succeeded</code>, and <code>invoice.payment_failed</code>.
             </p>
           </div>
           <label class="flex items-center gap-2 text-sm">

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, defineProps, inject, nextTick, onBeforeMount, reactive, watch } from 'vue'
-import { ChevronRight, Loader2, Mail, Plug, Save, Settings2 } from 'lucide-vue-next'
+import { Send, ChevronRight, Loader2, Mail, Plug, Save, Settings2 } from 'lucide-vue-next'
 import CardContent from '~/components/ui/card/CardContent.vue'
 
 import { useToast } from '@/components/ui/toast/use-toast'
@@ -185,9 +185,39 @@ const canManageIntegrations = computed(() => {
     && ['-', orgPath, `organizations-${orgPath}`].includes(role.collectionPath),
   )
 })
+const manageSignInTemplate = async (orgId, action, template) => {
+  const { data } = await edgeFirebase.runFunction('edgeSignIn-template', {
+    orgId,
+    action,
+    ...(template ? { template: { subject: template.subject, html: template.html, text: template.text } } : {}),
+  })
+  return data
+}
+const sharedSignInTemplate = {
+  docId: 'sign-in-link',
+  requiredLink: '{{signInLink}}',
+  load: orgId => manageSignInTemplate(orgId, 'get'),
+  save: (orgId, template) => manageSignInTemplate(orgId, 'save', template),
+}
+const receiptAction = async (orgId, action, template) => {
+  const { data } = await edgeFirebase.runFunction('paymentReceipt-template', {
+    orgId, action,
+    ...(template ? { template: { subject: template.subject, html: template.html, text: template.text } } : {}),
+  })
+  return data
+}
+const receiptTemplate = {
+  docId: 'payment-receipt',
+  load: orgId => receiptAction(orgId, 'get'),
+  save: (orgId, template) => receiptAction(orgId, 'save', template),
+}
+const managedEmailTemplate = computed(() =>
+  canManageIntegrations.value ? (props.managedEmailTemplate || sharedSignInTemplate) : null,
+)
 const settingsSections = computed(() => [
   { id: 'general', label: 'General', icon: Settings2 },
   { id: 'emailTemplates', label: 'Email Templates', icon: Mail },
+  ...(canManageIntegrations.value ? [{ id: 'emailDelivery', label: 'Email Delivery', icon: Send }] : []),
   ...(canManageIntegrations.value ? [{ id: 'integrations', label: 'Integrations', icon: Plug }] : []),
 ])
 const activeSettingsSection = computed(() => state.settingsPage === 'payments' ? 'integrations' : state.settingsPage)
@@ -204,8 +234,8 @@ const openSettingsPage = (page) => {
   delete query.section
   if (page === 'payments' || page === 'integrations')
     query.tab = 'integrations'
-  else if (page === 'emailTemplates')
-    query.tab = 'emailTemplates'
+  else if (page === 'emailTemplates' || page === 'emailDelivery')
+    query.tab = page
   if (page === 'payments')
     query.section = 'payments'
   router.push({ query, hash: route.hash })
@@ -213,11 +243,13 @@ const openSettingsPage = (page) => {
 
 watch([canManageIntegrations, () => route.query.tab, () => route.query.section], ([allowed, tab, section]) => {
   if (props.showClose) {
-    if (!allowed && ['integrations', 'payments'].includes(state.settingsPage))
+    if (!allowed && ['integrations', 'payments', 'emailDelivery'].includes(state.settingsPage))
       state.settingsPage = 'general'
     return
   }
-  if (allowed && tab === 'integrations')
+  if (allowed && tab === 'emailDelivery')
+    state.settingsPage = 'emailDelivery'
+  else if (allowed && tab === 'integrations')
     state.settingsPage = section === 'payments' ? 'payments' : 'integrations'
   else
     state.settingsPage = tab === 'emailTemplates' ? 'emailTemplates' : 'general'
@@ -721,9 +753,14 @@ const organizationName = computed(() => String(currentOrgData.value?.name || '')
               :organization-id="targetOrganizationId"
               :protected-template-ids="['lead-notification', ...props.protectedEmailTemplateIds]"
               :system-templates="props.systemEmailTemplates"
-              :managed-template="canManageIntegrations ? props.managedEmailTemplate : null"
+              :managed-template="managedEmailTemplate"
+              :receipt-template="canManageIntegrations ? receiptTemplate : null"
             />
           </section>
+          <edge-email-delivery
+            v-else-if="state.settingsPage === 'emailDelivery' && canManageIntegrations"
+            :org-id="targetOrganizationId"
+          />
           <edge-organization-payments
             v-else-if="canManageIntegrations"
             :organization-id="targetOrganizationId"

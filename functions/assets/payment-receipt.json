@@ -1,0 +1,15 @@
+{
+  "docId": "payment-receipt",
+  "name": "Payment Receipt",
+  "systemDefault": true,
+  "subject": "Payment receipt from {{siteName}}",
+  "html": "<div style=\"background:#f4f4f5;padding:32px 12px;font:16px/1.6 Arial,sans-serif;color:#202124\"><div style=\"max-width:520px;margin:auto;background:#fff;border:1px solid #dedee1;border-radius:12px;padding:32px\"><strong>{{siteName}}</strong><h1 style=\"font-size:26px;margin:28px 0 6px\">Payment receipt</h1><p style=\"margin:0;color:#52525b\">Thank you. We received your payment.</p><p style=\"margin:28px 0 0;font-size:14px;color:#52525b\">Amount paid</p><strong style=\"font-size:32px\">{{amountPaid}}</strong><div style=\"border-top:1px solid #dedee1;margin-top:24px;padding-top:20px\"><strong>{{description}}</strong><p style=\"margin:8px 0\">{{paidAt}}</p><p style=\"font-size:13px;color:#52525b;overflow-wrap:anywhere\">Receipt #{{receiptNumber}}</p></div></div></div>",
+  "text": "{{siteName}}\nPayment receipt\n\nThank you. We received your payment.\n\nAmount paid: {{amountPaid}}\n{{description}}\n{{paidAt}}\nReceipt #{{receiptNumber}}",
+  "sampleData": {
+    "siteName": "Example Company",
+    "amountPaid": "USD 75.00",
+    "description": "Spring workshop · 2 × General admission",
+    "paidAt": "April 9, 2027",
+    "receiptNumber": "7DB38D31B20F"
+  }
+}

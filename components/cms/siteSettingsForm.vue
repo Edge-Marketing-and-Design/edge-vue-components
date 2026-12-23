@@ -868,6 +868,9 @@ watch(() => [
       <TabsTrigger value="domains" class="min-h-9 w-full min-w-0 whitespace-normal rounded-sm px-3 py-2 text-sm leading-snug text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
         Domains
       </TabsTrigger>
+      <TabsTrigger v-if="isAdmin && siteId && siteId !== 'new'" value="email-delivery" class="min-h-9 w-full min-w-0 whitespace-normal rounded-sm px-3 py-2 text-sm leading-snug text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
+        Email Delivery
+      </TabsTrigger>
       <TabsTrigger v-if="showAppearanceTab" value="appearance" class="min-h-9 w-full min-w-0 whitespace-normal rounded-sm px-3 py-2 text-sm leading-snug text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
         Appearance
       </TabsTrigger>
@@ -960,6 +963,9 @@ watch(() => [
       <p v-if="props.isAdmin && props.siteReviewError" role="alert" class="text-sm text-destructive">
         {{ props.siteReviewError }}
       </p>
+    </TabsContent>
+    <TabsContent v-if="isAdmin && siteId && siteId !== 'new'" value="email-delivery" class="pt-4">
+      <edge-email-delivery :org-id="organizationId" :site-id="siteId" :settings="settings" />
     </TabsContent>
     <TabsContent value="domains" class="pt-4 space-y-4">
       <edge-shad-tags
