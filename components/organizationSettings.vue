@@ -61,6 +61,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  managedEmailTemplate: {
+    type: Object,
+    default: null,
+  },
 })
 const emit = defineEmits(['close'])
 const { toast } = useToast()
@@ -717,6 +721,7 @@ const organizationName = computed(() => String(currentOrgData.value?.name || '')
               :organization-id="targetOrganizationId"
               :protected-template-ids="['lead-notification', ...props.protectedEmailTemplateIds]"
               :system-templates="props.systemEmailTemplates"
+              :managed-template="canManageIntegrations ? props.managedEmailTemplate : null"
             />
           </section>
           <edge-organization-payments

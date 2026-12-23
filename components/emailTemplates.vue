@@ -15,6 +15,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  managedTemplate: {
+    type: Object,
+    default: null,
+  },
 })
 
 const edgeFirebase = inject('edgeFirebase')
@@ -81,6 +85,9 @@ const state = reactive({
   editorTab: 'settings',
   previewTab: 'html',
   sampleDataText: JSON.stringify(sampleData, null, 2),
+  managedTemplateDoc: null,
+  managedTemplateError: '',
+  saveError: '',
 })
 
 const organizationId = computed(() =>
@@ -95,6 +102,10 @@ const collectionData = computed(() =>
 const templates = computed(() => {
   const items = Object.entries(collectionData.value)
     .map(([docId, doc]) => ({ ...doc, docId: doc?.docId || docId }))
+    .filter(template => template.docId !== props.managedTemplate?.docId)
+  if (state.managedTemplateDoc)
+    items.push(state.managedTemplateDoc)
+  return items
     .sort((a, b) => {
       if (a.docId === DEFAULT_TEMPLATE_ID)
         return -1
@@ -102,7 +113,6 @@ const templates = computed(() => {
         return 1
       return String(a.name || a.docId).localeCompare(String(b.name || b.docId))
     })
-  return items
 })
 const selectedTemplate = computed(() =>
   templates.value.find(template => template.docId === state.selectedTemplateId) || templates.value[0] || null,
@@ -115,11 +125,13 @@ const protectedTemplateIds = computed(() => {
   return new Set([
     DEFAULT_TEMPLATE_ID,
     ...configuredIds,
+    props.managedTemplate?.docId,
   ].map(id => String(id || '').trim()).filter(Boolean))
 })
 const isProtectedTemplate = computed(() =>
   protectedTemplateIds.value.has(String(state.workingTemplate?.docId || '').trim()),
 )
+const isManagedTemplate = computed(() => Boolean(props.managedTemplate && state.workingTemplate?.docId === props.managedTemplate.docId))
 const activeEditorValue = computed({
   get: () => state.editorTab === 'text' ? state.workingTemplate.text : state.workingTemplate.html,
   set: (value) => {
@@ -131,6 +143,8 @@ const activeEditorValue = computed({
 })
 const activeEditorLanguage = computed(() => state.editorTab === 'text' ? 'plaintext' : 'html')
 const previewSampleData = computed(() => {
+  if (isManagedTemplate.value)
+    return state.managedTemplateDoc?.sampleData || {}
   try {
     const parsed = JSON.parse(state.sampleDataText || '{}')
     return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : sampleData
@@ -386,9 +400,28 @@ const previewContent = computed(() => {
 })
 
 const selectTemplate = (template) => {
+  state.saveError = ''
   state.selectedTemplateId = template.docId
   applyWorkingTemplate(template)
 }
+
+watch([() => props.managedTemplate, organizationId], async ([managed, orgId], _previous, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  state.managedTemplateDoc = null
+  state.managedTemplateError = ''
+  if (!managed || !orgId)
+    return
+  try {
+    const template = await managed.load(orgId)
+    if (active)
+      state.managedTemplateDoc = template
+  }
+  catch {
+    if (active)
+      state.managedTemplateError = 'The sign-in email template could not be loaded.'
+  }
+}, { immediate: true })
 
 const ensureDefaultTemplate = async () => {
   if (!collectionPath.value)
@@ -428,6 +461,7 @@ const saveTemplate = async () => {
   if (!collectionPath.value || !state.workingTemplate?.docId)
     return
   state.loading = true
+  state.saveError = ''
   const payload = {
     ...edgeGlobal.dupObject(state.workingTemplate),
     systemDefault: isProtectedTemplate.value,
@@ -436,9 +470,26 @@ const saveTemplate = async () => {
   }
   if (!payload.doc_created_at)
     payload.doc_created_at = Date.now()
-  await edgeFirebase.storeDoc(collectionPath.value, payload, payload.docId)
-  state.loading = false
-  edgeFirebase?.toast?.success?.('Email template saved.')
+  try {
+    if (isManagedTemplate.value) {
+      const orgId = organizationId.value
+      const saved = await props.managedTemplate.save(orgId, payload)
+      if (organizationId.value === orgId)
+        state.managedTemplateDoc = saved
+    }
+    else {
+      const result = await edgeFirebase.storeDoc(collectionPath.value, payload, payload.docId)
+      if (result?.success === false)
+        throw new Error(result.message)
+    }
+    edgeFirebase?.toast?.success?.('Email template saved.')
+  }
+  catch (error) {
+    state.saveError = error?.message || 'The template could not be saved.'
+  }
+  finally {
+    state.loading = false
+  }
 }
 
 const confirmDeleteTemplate = () => {
@@ -502,6 +553,9 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto p-2">
+        <p v-if="state.managedTemplateError" role="alert" class="p-2 text-sm text-red-700 dark:text-red-300">
+          {{ state.managedTemplateError }}
+        </p>
         <button
           v-for="template in templates"
           :key="template.docId"
@@ -555,7 +609,7 @@ onBeforeUnmount(() => {
                 <Pencil class="mr-2 h-4 w-4" />
                 Edit
               </edge-shad-button>
-              <edge-shad-button variant="outline" class="h-9 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-900" @click="state.helpOpen = !state.helpOpen">
+              <edge-shad-button v-if="!isManagedTemplate" variant="outline" class="h-9 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-900" @click="state.helpOpen = !state.helpOpen">
                 <BookOpen class="mr-2 h-4 w-4" />
                 Help
               </edge-shad-button>
@@ -577,6 +631,13 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="min-h-0 flex-1 overflow-y-auto p-4">
+          <p v-if="state.saveError" role="alert" class="mb-3 text-sm text-red-700 dark:text-red-300">
+            {{ state.saveError }}
+          </p>
+          <p v-if="isManagedTemplate" class="mb-3 text-sm text-muted-foreground">
+            Keep <code v-text="props.managedTemplate.requiredLink" /> in the HTML button link and the plain-text body.
+            Edit the logo, copy, and styles in the HTML template.
+          </p>
           <div class="grid gap-4" :class="state.helpOpen ? 'xl:grid-cols-[minmax(0,1fr)_300px]' : 'xl:grid-cols-1'">
             <div class="space-y-4">
               <Card class="overflow-hidden border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -602,7 +663,7 @@ onBeforeUnmount(() => {
                       <TabsTrigger value="text" class="h-7 text-xs text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
                         Plain Preview
                       </TabsTrigger>
-                      <TabsTrigger value="sampleData" class="h-7 text-xs text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
+                      <TabsTrigger v-if="!isManagedTemplate" value="sampleData" class="h-7 text-xs text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:text-white dark:text-slate-300 dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
                         Sample Data
                       </TabsTrigger>
                     </TabsList>
@@ -610,7 +671,7 @@ onBeforeUnmount(() => {
                 </CardHeader>
                 <CardContent class="p-0">
                   <template v-if="state.previewMode">
-                    <iframe v-if="state.previewTab === 'html'" class="h-[460px] w-full bg-white" :srcdoc="previewContent.html" />
+                    <iframe v-if="state.previewTab === 'html'" title="Email template preview" class="h-[460px] w-full bg-white" :sandbox="isManagedTemplate ? '' : undefined" :srcdoc="previewContent.html" />
                     <div v-else-if="state.previewTab === 'text'" class="h-[460px] overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950">
                       <div class="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                         {{ previewContent.subject }}
@@ -631,7 +692,7 @@ onBeforeUnmount(() => {
                     />
                   </template>
                   <div v-else-if="state.editorTab === 'settings'" class="grid gap-4 p-4 md:grid-cols-2">
-                    <edge-shad-input v-model="state.workingTemplate.name" name="email-template-name" label="Name" />
+                    <edge-shad-input v-model="state.workingTemplate.name" name="email-template-name" label="Name" :disabled="isManagedTemplate" />
                     <edge-shad-input v-model="state.workingTemplate.subject" name="email-template-subject" label="Subject" />
                     <div class="w-full md:col-span-2">
                       <label class="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">Template ID</label>
@@ -642,7 +703,7 @@ onBeforeUnmount(() => {
                         <edge-clipboard-button :text="state.workingTemplate.docId" class="shrink-0" />
                       </div>
                     </div>
-                    <div class="w-full md:col-span-2">
+                    <div v-if="!isManagedTemplate" class="w-full md:col-span-2">
                       <edge-shad-tags
                         v-model="state.workingTemplate.excludedFields"
                         name="email-template-excluded-fields"
