@@ -7,7 +7,7 @@ Rules that never bend:
 - **The Hub copy is the only source of truth** for an existing block. Read it with `cms_block_base`, edit that definition, and save with `block.draft` and its `baseHash`. Never regenerate it from the package, and never re-import a package file over it. A "changed since you loaded it" refusal means someone edited the block; load it again and reapply the change.
 - **Nothing here releases or publishes.** Every definition change is a draft revision the developer releases from the Block Editor; every value change is a draft page edit the developer publishes.
 - **One draft per block.** A block has at most one open draft, so every change class that touches the same block goes into the same `block.draft` (the definition is saved whole; fields left out keep their current values).
-- **Synced block values** (navigation, footer) are edited in the Hub. The operations refuse them; list them for the developer.
+- **Synced block values** (navigation, footer) are shared by every page of the site. `page.setValues` refuses them; change them with `site.syncedValues`, once per block and site, and name them as site-wide in the report.
 
 ## Finding the block a node became
 
@@ -27,7 +27,7 @@ Each change in the design is one of these. A section can carry several; list eac
 | New field | The design shows content the schema has no input for | `block.draft` adding the input with a default and the markup that reads it; instances pick up the default on release | None |
 | Removed or renamed field | An input the design no longer uses, or one whose meaning moved | Two steps: add the new field first and keep the old one; removal is a later draft. Say "breaking" in the handoff | Breaking on the removal step: the developer confirms |
 | Link inputs | A `text` input written as a whole `href` (`schema.link-picker`), or link values not in the trailing-slash form | `block.draft` adding `"picker": "link"` to the input (same type, so not breaking), then `page.setValues` for any instance value the check refuses | None |
-| Content values | Same fields, different copy | `page.setValues` per instance (`cms_find_usage` lists them); synced values go to the developer | None (page drafts) |
+| Content values | Same fields, different copy | `page.setValues` per instance (`cms_find_usage` lists them); synced values with one `site.syncedValues` per site | None (page drafts) |
 | Media | A changed or new image | Exported from the design, uploaded with `cms_upload_media`, and set with `page.setValues` (or as the field default in the draft) once `ready` | None (page drafts) |
 | Override behavior | The change is in what the Vue component does, not in what the block shows | The CMS block first (the fidelity rule in `override-blocks.md`), then a renderer task for `emd-cms-front` | Renderer deploy |
 
@@ -60,7 +60,7 @@ Verify: `cms_validate` reports no `schema.link-picker` for the block; `cms_site_
 
 ### Content values
 
-Same fields, different copy: no draft. `cms_find_usage` for the block and site lists every instance (page, instance id, synced or not). One `page.setValues` per instance with only the fields that changed (the operation merges). The rules are the page editor's (`required`, `min`, `max`); a refused value is reported, not forced. Synced instances are refused by the operation: list the page, instance and the new values for the developer.
+Same fields, different copy: no draft. `cms_find_usage` for the block and site lists every instance (page, instance id, synced or not). One `page.setValues` per instance with only the fields that changed (the operation merges). The rules are the page editor's (`required`, `min`, `max`); a refused value is reported, not forced. Synced instances are refused by that operation: use `site.syncedValues` with the block and site, which changes every draft page that has it. A list field is replaced whole, so read it first and send every item.
 
 Verify: the preview shows the new copy; `cms_site_readiness` shows no `instance.values` error.
 
@@ -89,7 +89,7 @@ Plus: nodes with no map entry; blocks with no `meta.design`; synced values; imag
 After applying:
 
 - **Drafts awaiting release,** one line per block: revision number, the classes it carries, and a release recommendation: release to all sites when the block is on a handful of documents; canary to one site first when `cms_find_usage` counts more than that; confirmation needed when the step is breaking. Two-step changes name their order.
-- **Value changes applied,** per page, and the synced values left for the developer.
+- **Value changes applied,** per page, and the synced values changed for the whole site.
 - **Renderer tasks** for override blocks.
 - **Images uploaded:** Figma layer → media `fileId` → instances set, and any image left for the developer with the reason.
 - **Previews:** a fresh desktop and mobile link per page touched, and what still differs from the design.

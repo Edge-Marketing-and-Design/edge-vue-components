@@ -234,6 +234,8 @@ test('templates, site settings and menus run in the right sessions without a tem
   assert.equal(settings.blocked, false, JSON.stringify(settings))
   const menus = await callTool(client, 'cms_check_operation', { orgId: 'a', operation: { type: 'site.menus', siteId: 's', menus: { 'Site Root': [], 'Not In Menu': [] } } })
   assert.deepEqual(menus.problemCodes, ['menus.page-missing', 'menus.page-missing'], 'checked against the site\'s pages')
+  const shared = await callTool(client, 'cms_check_operation', { orgId: 'a', operation: { type: 'site.syncedValues', siteId: 's', blockId: 'footer', values: { label: 'A' } } })
+  assert.deepEqual(shared.problemCodes, ['instance.not-found'], 'synced values run in a site session')
   const templateBlocks = await callTool(client, 'cms_check_operation', { orgId: 'a', operation: { type: 'page.placeBlock', siteId: 'templates', pageId: 'missing', blockId: 'hero' } })
   assert.deepEqual(templateBlocks.problemCodes, ['page.not-found'], 'a templates-site session opens without a site document')
   const opened = await callTool(client, 'cms_open_session', { orgId: 'a', scope: 'site', siteId: 's' })

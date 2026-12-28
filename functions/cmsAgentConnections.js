@@ -273,8 +273,8 @@ exports.verifyAgentSession = async (orgId, header, body) => {
     const target = (body.action === 'check' || body.action === 'run') ? body.operation?.siteId : body.siteId
     if (target !== session.data.siteId)
       throw new HttpsError('permission-denied', 'Session belongs to a different site.')
-    if ((body.action === 'check' || body.action === 'run') && !type.startsWith('page.') && !type.startsWith('post.') && !['site.update', 'site.settings', 'site.menus'].includes(type))
-      throw new HttpsError('permission-denied', 'Site sessions only allow page and post operations and updates, settings and menus of this site.')
+    if ((body.action === 'check' || body.action === 'run') && !type.startsWith('page.') && !type.startsWith('post.') && !['site.update', 'site.settings', 'site.menus', 'site.syncedValues'].includes(type))
+      throw new HttpsError('permission-denied', 'Site sessions only allow page and post operations and updates, settings, menus and synced block values of this site.')
   }
   else if (session.data.scope === 'organization') {
     // Library reads (blocks, themes, usage, audit) belong to the organization.

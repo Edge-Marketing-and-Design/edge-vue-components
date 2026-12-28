@@ -74,9 +74,9 @@
     {
       "id": "chrome",
       "rule": "The site chrome (synced navigation and footer) is on every page.",
-      "set": "page.placeBlock with the synced block (no values)",
+      "set": "page.placeBlock with the synced block (no values), then site.syncedValues",
       "check": { "readiness": ["page.chrome-missing"] },
-      "note": "Synced values (navigation links, footer text) are edited by a person in the Hub; list what they need in the report."
+      "note": "Synced values (navigation links, footer text) are shared by every page: set them once per block with site.syncedValues."
     },
     {
       "id": "page-seo",

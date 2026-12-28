@@ -21,7 +21,7 @@ export async function resolveConnectionKey({ env = process.env, config = {}, rea
 }
 
 // site.* operations the Hub runs in a site session (site.create stays organization-scoped).
-const SITE_SESSION_SITE_OPERATIONS = new Set(['site.update', 'site.settings', 'site.menus'])
+const SITE_SESSION_SITE_OPERATIONS = new Set(['site.update', 'site.settings', 'site.menus', 'site.syncedValues'])
 
 export function createConnectionClient({ endpoint, getConnectionKey, fetchImpl = globalThis.fetch, now = Date.now }) {
   const sessions = new Map()

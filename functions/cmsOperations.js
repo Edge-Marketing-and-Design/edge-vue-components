@@ -465,10 +465,10 @@ const planPlaceBlock = async (core, reader, plan, { orgId, uid, now, operation, 
   // A synced block (site chrome) shares one instance's values across the
   // site's pages. As the Hub's picker does, copy the instance the site
   // already has. The site's first instance starts from the schema defaults,
-  // since there are no shared values yet; its values are edited in the Hub.
+  // since there are no shared values yet; site.syncedValues changes them.
   const syncedSource = block.synced ? await findSyncedInstance(reader, siteRef, blockId) : null
   if (block.synced && operation.values !== undefined)
-    problem(plan, 'block.synced-values', `"${block.name || blockId}" is a synced block; its values are shared across the site and edited in the Hub.`)
+    problem(plan, 'block.synced-values', `"${block.name || blockId}" is a synced block; its values are shared across the site. Place it without values, then change them with site.syncedValues.`)
   // An unknown area is refused rather than read as main, as page.moveBlock does.
   if (operation.area !== undefined && !Object.keys(body.areas).includes(operation.area)) {
     problem(plan, 'area.invalid', `area must be ${Object.keys(body.areas).map(name => `"${name}"`).join(' or ')}.`)
@@ -547,7 +547,7 @@ const planSetValues = (core, plan, { uid, now, operation, next, body, found }) =
   if (Number(instance.templateVersion) !== 2)
     problem(plan, 'values.template-v1', 'Values can only be set on Template v2 blocks.')
   if (instance.synced)
-    problem(plan, 'block.synced-values', 'This is a synced block; edit its values in the Hub.')
+    problem(plan, 'block.synced-values', body.customPosts === undefined ? 'This is a synced block; edit its values in the Hub.' : 'This is a synced block; its values are shared across the site. Change them with site.syncedValues.')
   if (!isPlainObject(operation.values) || valuesTooLarge(operation.values)) {
     problem(plan, 'values.invalid', 'values must be an object under 200 KB.')
     return plan
@@ -1314,7 +1314,110 @@ const planSiteMenus = async (core, reader, { orgId, uid, now, operation }) => {
   return plan
 }
 
+// Key order is not a difference between two instances' values.
+const sortedKeys = (value) => {
+  if (Array.isArray(value))
+    return value.map(sortedKeys)
+  return isPlainObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sortedKeys(value[key])])) : value
+}
+
+const millisOf = (value) => {
+  if (typeof value?.toMillis === 'function')
+    return value.toMillis()
+  const millis = typeof value === 'number' ? value : Date.parse(value || '')
+  return Number.isFinite(millis) ? millis : 0
+}
+
+// Firestore refuses a transaction request over 10 MiB.
+const MAX_SYNCED_WRITE_BYTES = 8 * 1024 * 1024
+
+// site.syncedValues { siteId, blockId, values, replace? }: the values a synced
+// block (site chrome) shares across the site's draft pages. The newest
+// instance is the source, as in onPageUpdated, and every draft page that has
+// the block is written in the same transaction, so the change does not depend
+// on that trigger finishing. One newer blockUpdatedAt on every copy leaves the
+// trigger nothing to replace.
+const planSiteSyncedValues = async (core, reader, { orgId, uid, now, operation }) => {
+  const plan = createPlan()
+  const siteId = requireDocId(operation.siteId, 'site id')
+  const blockId = requireDocId(operation.blockId, 'block id')
+  const { siteRef } = await loadSiteAndPage(reader, plan, { orgId, siteId })
+  if (!siteRef)
+    return plan
+  const pagesSnap = await reader.query(siteRef.collection('pages').where('blockIds', 'array-contains', blockId), `${siteRef.path}/pages?blockIds=${blockId}`)
+  const instances = pagesSnap.docs.flatMap((doc) => {
+    const page = doc.data() || {}
+    return ['content', 'postContent'].flatMap(key => (Array.isArray(page[key]) ? page[key] : [])
+      .filter(instance => instance?.blockId === blockId)
+      .map(instance => ({ doc, page, instance })))
+  })
+  const synced = instances.filter(({ instance }) => instance.synced)
+  if (!synced.length) {
+    if (instances.length)
+      problem(plan, 'block.not-synced', `"${blockId}" is not a synced block on site "${siteId}"; change each instance with page.setValues.`)
+    else
+      problem(plan, 'instance.not-found', `No draft page on site "${siteId}" has the block "${blockId}". Place it with page.placeBlock first.`)
+    return plan
+  }
+  const source = synced.reduce((newest, entry) => (millisOf(entry.instance.blockUpdatedAt) > millisOf(newest.instance.blockUpdatedAt) ? entry : newest))
+  const { doc, page, instance } = source
+  if (Number(instance.templateVersion) !== 2)
+    problem(plan, 'values.template-v1', 'Values can only be set on Template v2 blocks.')
+  if (!isPlainObject(operation.values) || !Object.keys(operation.values).length || valuesTooLarge(operation.values)) {
+    problem(plan, 'values.invalid', 'values must be a non-empty object under 200 KB.')
+    return plan
+  }
+  const values = operation.replace === true
+    ? clone(operation.values)
+    : { ...(isPlainObject(instance.values) ? instance.values : {}), ...clone(operation.values) }
+  problem(plan, 'values.schema', ...core.validateInstanceValues(instance.schema, values))
+  // Newer than every copy, even one stamped by a clock ahead of this one:
+  // onPageUpdated only replaces older instances.
+  const newest = Math.max(...synced.map(entry => millisOf(entry.instance.blockUpdatedAt)))
+  const blockUpdatedAt = new Date(Math.max(now, newest + 1)).toISOString()
+  const sourceFields = clone(instance)
+  delete sourceFields.useForCustomPost
+  // The page holding the source first; the others keep their version, as when
+  // onPageUpdated copies to them.
+  const targets = new Map([[doc.id, { doc, page }], ...synced.map(entry => [entry.doc.id, { doc: entry.doc, page: entry.page }])])
+  const pageCount = targets.size
+  const label = instanceLabel(instance)
+  let bytes = 0
+  for (const target of targets.values()) {
+    const next = clone(target.page)
+    const update = {}
+    for (const key of ['content', 'postContent']) {
+      if (!(Array.isArray(next[key]) && next[key].some(entry => entry?.blockId === blockId && entry.synced)))
+        continue
+      next[key] = next[key].map((entry) => {
+        if (entry?.blockId !== blockId || !entry.synced)
+          return entry
+        // The placement keeps its own id and entry-form flag.
+        const updated = { ...clone(sourceFields), id: entry.id, values: clone(values), blockUpdatedAt }
+        if ('useForCustomPost' in entry)
+          updated.useForCustomPost = entry.useForCustomPost
+        return updated
+      })
+      update[key] = next[key]
+    }
+    bytes += Buffer.byteLength(JSON.stringify(update))
+    const isSource = target.doc.id === doc.id
+    addWrite(plan, target.doc.ref, isSource ? { ...update, version: core.getNextVersion(page.version), ...stamp(uid, now) } : update, 'update', isSource ? `Set ${Object.keys(operation.values).join(', ')} on the synced block "${label}" on all ${pageCount} draft page(s) of ${siteId} that have it.` : '')
+    if (siteId !== 'templates')
+      await prepareCustomTypeWrite(plan, { pageRef: target.doc.ref, pageId: target.doc.id, next })
+  }
+  if (bytes > MAX_SYNCED_WRITE_BYTES || pageCount > 400)
+    problem(plan, 'site.too-large', `The ${pageCount} draft pages with "${label}" are too large to change together; edit the block in the Hub.`)
+  if (new Set(synced.map(entry => JSON.stringify(sortedKeys(entry.instance.values || {})))).size > 1)
+    plan.notices = [...(plan.notices || []), 'The block\'s draft instances hold different values now. The newest instance\'s values are used, and every page gets them.']
+  plan.notices = [...(plan.notices || []), siteId === 'templates' ? core.TEMPLATE_COPY_NOTICE : 'Published pages keep the old values until a person publishes them. Publishing one page that has this block should update the others; on a large site, publish them all.']
+  plan.result = { siteId, blockId, pageId: doc.id, instanceId: instance.id, pages: pageCount }
+  return plan
+}
+
 const planSite = async (core, reader, context) => {
+  if (context.operation.type === 'site.syncedValues')
+    return planSiteSyncedValues(core, reader, context)
   if (context.operation.type === 'site.update')
     return planSiteUpdate(core, reader, context)
   if (context.operation.type === 'site.settings')

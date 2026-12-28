@@ -92,9 +92,13 @@ const setup = async () => {
   const postInstance = await placePost()
   await placePost()
   const template = (await runChecked({ type: 'template.create', name: 'Landing', templateType: ['Page'] })).result.templateId
+  const footer = { ...block, docId: 'footer', name: 'Footer', synced: true }
+  await fake.db.doc(`${ORG}/blocks/footer`).set(footer)
+  await runChecked({ type: 'page.placeBlock', siteId: 'site1', pageId: 'about', blockId: 'footer' })
   const examples = {
     'site.settings': { siteId: 'site1', settings: { contactEmail: 'hello@example.com', logoType: 'text', logoText: 'Site' } },
     'site.menus': { siteId: 'site1', menus: { 'Site Root': [{ name: 'about', menuTitle: 'About', item: 'about' }], 'Not In Menu': [] } },
+    'site.syncedValues': { siteId: 'site1', blockId: 'footer', values: { headline: 'Shared' } },
     'template.create': { name: 'Article', templateType: ['Post'] },
     'template.update': { templateId: template, fields: { name: 'Landing page', metaTitle: 'Landing' } },
     'theme.create': { fields: { name: 'New theme' } },
