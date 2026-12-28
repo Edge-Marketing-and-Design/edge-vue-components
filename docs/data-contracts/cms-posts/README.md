@@ -3,7 +3,7 @@
 Status: in use for every post and event a site publishes.
 
 Last verified: 2026-12-22, per-entry Post Content, full-screen row and column
-editing, and draft rendering
+editing, draft rendering, ticket limits, and post-type publication status.
 
 A post is a dated entry (a post or an event) that a post template page
 renders under its route. Drafts live with the site; publishing copies a

@@ -253,3 +253,12 @@ test('publishing adopts a legacy post sitemap and disabling Default actually rem
   assert.deepEqual(disabled.apis, settings.apis)
   assert.deepEqual(reconcilePostSitemaps({ settings: example(), pages, menus }), prepareSitemapSettings(example()))
 })
+
+test('a custom type on a folder\'s first page lists entries under the folder address', () => {
+  const page = { name: 'issues', post: true, postType: { enabled: true, icon: 'Landmark' } }
+  const settings = { posts: { 'page:issues-page': true }, collections: [], apis: [] }
+  const prefix = menus => reconcilePostSitemaps({ settings, pages: { 'issues-page': page }, menus }).collections[0].routePrefix
+  assert.equal(prefix({ 'Site Root': [{ item: { issues: [{ name: 'issues', item: 'issues-page' }, { name: 'session', item: 'session' }] } }] }), 'issues')
+  assert.equal(prefix({ 'Site Root': [{ item: { about: [{ name: 'about', item: 'about' }, { name: 'issues', item: 'issues-page' }] } }] }), 'about/issues')
+  assert.equal(prefix({ 'Site Root': [{ name: 'issues', item: 'issues-page' }] }), 'issues')
+})

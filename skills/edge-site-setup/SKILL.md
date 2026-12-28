@@ -94,7 +94,8 @@ In this order, checking and running each operation:
    pages in the Hub).
 6. **Chrome**: the synced navigation and footer on every page
    (`page.placeBlock` without values; the first instance takes the schema
-   defaults). List the synced values the person must edit in the Hub.
+   defaults). Then set the shared values from the
+   answers with `site.syncedValues`, once per block.
 7. **Menus**: `site.menus` with every page listed once, in the owner's
    order and titles; `Not In Menu` for routable pages the navigation hides.
 8. **Content and SEO per page**: values from the answers and the owner's
@@ -129,8 +130,7 @@ One message:
 - the standards table from the report (done, needs a person, open with the
   reason);
 - a preview link per page;
-- what a person does next, with exact steps: edit the synced chrome values
-  (which block, which fields), release any block drafts, review and publish
+- what a person does next, with exact steps: release any block drafts, review and publish
   the pages and the site settings in the Hub; then launch with the
   `edge-site-launch` skill (real domain, DNS, analytics, MyStats);
 - content left empty and why;

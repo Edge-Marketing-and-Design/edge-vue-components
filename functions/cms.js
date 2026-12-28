@@ -2607,7 +2607,7 @@ exports.refreshPostTypeMetadata = onDocumentWritten({ document: 'organizations/{
   logger.log('Post-type metadata refresh complete', { ...event.params, ...result })
 })
 
-exports.syncPublishedSyncedBlocks = onDocumentWritten({ document: 'organizations/{orgId}/sites/{siteId}/published/{pageId}', timeoutSeconds: 180 }, async (event) => {
+exports.syncPublishedSyncedBlocks = onDocumentWritten({ document: 'organizations/{orgId}/sites/{siteId}/published/{pageId}', timeoutSeconds: 180, memory: '2GiB' }, async (event) => {
   const change = event.data
   if (!change.after.exists)
     return
@@ -2671,7 +2671,7 @@ exports.syncPublishedSyncedBlocks = onDocumentWritten({ document: 'organizations
   }
 })
 
-exports.onPageUpdated = onDocumentWritten({ document: 'organizations/{orgId}/sites/{siteId}/pages/{pageId}', timeoutSeconds: 180 }, async (event) => {
+exports.onPageUpdated = onDocumentWritten({ document: 'organizations/{orgId}/sites/{siteId}/pages/{pageId}', timeoutSeconds: 180, memory: '2GiB' }, async (event) => {
   const change = event.data
   const orgId = event.params.orgId
   const siteId = event.params.siteId

@@ -29,7 +29,7 @@ const SERVER_INFO = { name: 'edge-cms', version: '0.1.0' }
 const RENEW_MS = 60 * 1000
 const SITE_READS = ['preview', 'readiness', 'pages', 'page', 'posts', 'post']
 // Site operations that work on one site's draft document (site sessions).
-const SITE_SESSION_SITE_TYPES = ['site.update', 'site.settings', 'site.menus']
+const SITE_SESSION_SITE_TYPES = ['site.update', 'site.settings', 'site.menus', 'site.syncedValues']
 
 const definitionsPromise = Promise.all([import('./helpers/cmsAgentMcpTools.mjs'), import('./helpers/cmsOperations.mjs')])
 const GUIDE_FILE = path.join(__dirname, 'agentGuide', 'cms-agent-guide.md')

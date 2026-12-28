@@ -48,7 +48,7 @@ The words below mean exactly this, here and in the contracts:
 
 - **Library block**: the document at `organizations/{orgId}/blocks/{blockId}`. It holds the released definition (template, schema with defaults, data sources) that pages copy from.
 - **Instance**: a copy of a library block placed in a page's or post's `content`, with its own `values`. Published pages carry the definition inline; the public renderer reads instances from KV and never reads the library.
-- **Synced**: a synced block shares one instance's values across a site's pages. It is placed without values; the first instance on a site starts from the schema defaults, and later placements copy it.
+- **Synced**: a synced block shares one instance's values across a site's pages. It is placed without values; the first instance on a site starts from the schema defaults, later placements copy it, and `site.syncedValues` changes the shared values.
 - **Override**: an override block is one the public renderer replaces with a Vue component resolved from the block name. The CMS HTML is the editor preview and the fallback, and the block is the design source of truth for the component.
 - **Draft and release**: an edit to an existing library block is a draft revision; library changes reach pages only through a release, which a developer runs in the Hub. Nothing here releases.
 - **Site chrome**: the synced navigation and footer blocks every page of a site shares.

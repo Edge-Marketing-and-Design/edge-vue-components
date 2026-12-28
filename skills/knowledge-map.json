@@ -335,6 +335,7 @@
       ],
       "documents": [
         { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Menus", "says": "The menu shapes site.menus writes" },
+        { "path": "edge/functions/agentGuide/cms-agent-guide.md", "section": "Change page content", "says": "Agents change shared header and footer values with site.syncedValues" },
         { "path": "edge/docs/data-contracts/cms-sites-and-pages/README.md", "section": "Invariants and validation codes", "says": "The templates site rules, domains, site settings by operation" },
         { "path": "edge/skills/edge-site-setup/site-standards.json", "says": "The settings and menus every site is set up with" },
         { "path": "edge/skills/edge-site-setup/SKILL.md", "section": "2. Build without stopping", "says": "Which site.settings fields setup fills (logos, icons, splash screen, contact, social, tracking, sitemaps) and from which answers" },

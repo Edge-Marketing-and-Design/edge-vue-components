@@ -505,7 +505,7 @@ never enter the inbox, analytics history, or notification email.
 - **Public renderer:** `emd-cms-front` reads the `sites:` and `pages:`
   datasets.
 - **Agents and tooling:** the operations (`site.create`, `site.update`,
-  `site.settings`, `site.menus`, `template.*`, `page.*`), `cms-siteReadiness`, the CMS MCP (`cms_find_usage`,
+  `site.settings`, `site.menus`, `site.syncedValues`, `template.*`, `page.*`), `cms-siteReadiness`, the CMS MCP (`cms_find_usage`,
   `cms_preview_url`, `cms_site_readiness`, `cms_list_pages`,
   `cms_get_page`), the `edge-design-to-site` skill.
 
@@ -532,7 +532,9 @@ never enter the inbox, analytics history, or notification email.
   page is saved, `onPageUpdated` copies each synced instance to the other
   draft pages holding the block if its `blockUpdatedAt` is newer; when a
   page is published, `syncPublishedSyncedBlocks` does the same for the other
-  published pages and the draft pages.
+  published pages and the draft pages. `site.syncedValues` changes the shared
+  values on every draft page that has the block in one transaction, with one
+  newer `blockUpdatedAt`, so `onPageUpdated` finds nothing older to replace.
 - **Deleting a page** removes its published copy, removes it from the
   published settings' menus (keeping both root menus) and drops its
   `pageLastModified` entry. **Deleting a site** removes its draft pages and
@@ -704,8 +706,9 @@ A subsequent settings publication removes their previous managed entries.
 No guessed paths or missing-route warnings are generated.
 
 Generated `sitemap.collections` entries use the existing posts dataset, `scope:
-"site"`, `pathField: "name"`, a published `routePrefix`, and `indexField:
-"type"` with the stored kind/custom-type value. Each includes `managedPostType`
+"site"`, `pathField: "name"`, a published `routePrefix` (`findCmsPageRoute`: a
+top-level folder's first page uses the folder's own address, `issues`, as the
+public site serves it), and `indexField: "type"` with the stored kind/custom-type value. Each includes `managedPostType`
 (`post`, `event`, or `page:<pageId>`) so reconciliation can update/remove only
 its own entries. These generated rows are completely hidden from the manual
 Collections editor, as are recognized legacy post entries. Unrelated manual

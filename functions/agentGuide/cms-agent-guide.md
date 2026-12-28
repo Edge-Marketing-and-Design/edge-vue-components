@@ -34,7 +34,7 @@ Shared Edge source: `edge/functions/agentGuide/cms-agent-guide.md`.
 2. Pass that `orgId` to every other tool. For page and post work also pass the
    `siteId` (from `cms_list_sites`; inside the operation for check and run). The server opens and
    renews the right session for each call: a site session for page, post,
-   `site.update`, `site.settings` and `site.menus` work, an organization
+   `site.update`, `site.settings`, `site.menus` and `site.syncedValues` work, an organization
    session for library reads, blocks, themes, templates and `site.create`. `cms_open_session` is optional; it only names a
    target up front.
 3. `cms_list_pages` and `cms_list_posts` show a site's pages (menus, status)
@@ -51,8 +51,14 @@ Shared Edge source: `edge/functions/agentGuide/cms-agent-guide.md`.
   site page's address with a trailing slash (`/`, `/about/`,
   `/folder/page/`: the `href` of each page in `cms_list_pages`) or a full
   outside address (`https://`, `mailto:`, `tel:`, `#section`). The check
-  refuses `/about` and names the form it needs. Synced blocks (site chrome) and Template v1 blocks are edited
+  refuses `/about` and names the form it needs. Template v1 blocks are edited
   in the Hub.
+- **Header, footer and other synced blocks:** `site.syncedValues` with the
+  `siteId`, `blockId` and the `values` to change. They are shared, so the
+  change is written to every draft page of the site that has the block. A list (footer links)
+  is replaced whole: read it with `cms_get_page` and send every item. Live
+  pages change when a person publishes them: recommend publishing every page
+  that has the block.
 - **Add a block:** `page.placeBlock` with a library `blockId` (find it with
   `cms_find_block`), its `values`, and `index` (the row position; default
   last). It adds a full-width row; multi-column rows are made in the Hub.

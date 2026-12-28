@@ -65,7 +65,7 @@ test('site settings and menus run in a site session, never an organization sessi
   const env = setup()
   const site = await env.client.open({ orgId: 'a', scope: 'site', siteId: 's' })
   const org = await env.client.open({ orgId: 'a', scope: 'organization' })
-  for (const type of ['site.update', 'site.settings', 'site.menus']) {
+  for (const type of ['site.update', 'site.settings', 'site.menus', 'site.syncedValues']) {
     const body = { orgId: 'a', action: 'check', operation: { type, siteId: 's' } }
     assert.equal((await env.client.credential(site.sessionId, body)).token, token, type)
     assert.equal((await env.client.credential(site.sessionId, { ...body, operation: { type, siteId: 'other' } })).code, 'session-target-mismatch', type)
