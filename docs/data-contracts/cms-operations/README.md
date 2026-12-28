@@ -391,7 +391,7 @@ the library blocks; the MCP's `cms_list_pages` and `cms_get_page`.
   `unpublished-changes` (the draft's `version` is newer than the published
   copy's, as `page.unpublished-changes` compares) or `published`; `missing`
   for a menu entry, or a published copy, whose draft page doesn't exist.
-- **Path:** the route the Hub's page links use (`findCmsPageRoute`): `/` for
+- **Path:** the page's menu path (`pageRoutePath`): `/` for
   a top-level `home` page, otherwise `/` plus the folder and page slugs;
   menus other than `Site Root` and `Not In Menu` prefix their own slug. `null`
   when no menu lists the page. **`href`** is the same address with its

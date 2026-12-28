@@ -263,7 +263,7 @@ item field.
   page stores the page's address from the site's saved draft menus with a
   trailing slash, the form the public site serves: `/` for the home page,
   `/about/`, `/folder/page/`, and for pages in a menu other than the two
-  root menus `/menu-slug/page/` (the route `findCmsPageRoute` gives, plus the
+  root menus `/menu-slug/page/` (the path `pageRoutePath` gives, plus the
   slash). Typed addresses are normalized when the field loses focus: one
   leading slash, no empty segments, a trailing slash before any `?query` or
   `#fragment`, none after a file name (`/brochure.pdf`); a bare host

@@ -11,7 +11,7 @@ const menus = { 'Site Root': [
   { name: 'home', item: 'home-id' },
   { name: 'contact-us', item: 'contact-id' },
   { name: 'Outside', item: { type: 'external', url: 'https://outside.example' } },
-  { name: 'about', item: { about: [{ name: 'our-story', item: 'story-id' }, { item: { team: [{ name: 'leadership', item: 'team-id' }] } }] } },
+  { name: 'about', item: { about: [{ name: 'our-story', item: 'story-id' }, { name: 'history', item: 'history-id' }, { item: { team: [{ name: 'leadership', item: 'team-id' }] } }] } },
 ], 'Not In Menu': [{ name: 'hidden-page', item: 'hidden-id' }] }
 
 test('site and page URL examples include the organization and explicit draft mode', () => {
@@ -40,7 +40,9 @@ test('invalid configuration, template sites and unsafe routes fail closed', () =
 test('saved menu routing handles home, hidden pages, nested folders and missing routes', () => {
   assert.equal(findCmsPageRoute(menus, 'home-id'), '/')
   assert.equal(findCmsPageRoute(menus, 'contact-id'), 'contact-us')
-  assert.equal(findCmsPageRoute(menus, 'story-id'), 'about/our-story')
+  assert.equal(findCmsPageRoute(menus, 'story-id'), 'about', 'a folder\'s first page is served at the folder address')
+  assert.equal(findCmsPageRoute(menus, 'history-id'), 'about/history')
+  assert.equal(findCmsPageRoute({ Resources: [{ name: 'guide', item: 'guide-id' }] }, 'guide-id'), 'resources/guide')
   assert.equal(findCmsPageRoute(menus, 'team-id'), 'about/team/leadership')
   assert.equal(findCmsPageRoute(menus, 'hidden-id'), 'hidden-page')
   assert.equal(findCmsPageRoute(menus, 'missing'), null)

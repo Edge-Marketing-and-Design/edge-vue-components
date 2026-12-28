@@ -706,8 +706,9 @@ A subsequent settings publication removes their previous managed entries.
 No guessed paths or missing-route warnings are generated.
 
 Generated `sitemap.collections` entries use the existing posts dataset, `scope:
-"site"`, `pathField: "name"`, a published `routePrefix`, and `indexField:
-"type"` with the stored kind/custom-type value. Each includes `managedPostType`
+"site"`, `pathField: "name"`, a published `routePrefix` (`findCmsPageRoute`: a
+top-level folder's first page uses the folder's own address, `issues`, as the
+public site serves it), and `indexField: "type"` with the stored kind/custom-type value. Each includes `managedPostType`
 (`post`, `event`, or `page:<pageId>`) so reconciliation can update/remove only
 its own entries. These generated rows are completely hidden from the manual
 Collections editor, as are recognized legacy post entries. Unrelated manual
