@@ -21,6 +21,8 @@ Set these values for the Functions deployment.
 - `EDGE_SIGN_IN_ORIGIN_ORGS` maps exact public HTTPS origins to organization
   IDs. For example, `{"https://example.com":"orgId","https://www.example.com":"orgId"}`.
   An absent or empty map leaves only the template callable enabled.
+  A mapped origin cannot issue or redeem a sign-in for the old organization
+  once the active published domain belongs to another organization.
 - `EDGE_SIGN_IN_CODE_SECRET` is a Firebase Functions secret. Use a dedicated
   random value of at least 32 characters.
 - `SENDGRID_API_KEY` and `SENDGRID_FROM_EMAIL` are the existing mail settings.
@@ -47,40 +49,51 @@ without sending mail.
 
 ## Transactional email delivery
 
-Organization administrators configure **Organization Settings → Email Delivery**.
+Super administrators configure **Organization Settings → Email Delivery**.
+Ordinary organization administrators can edit the protected templates but
+cannot change the delivery provider or send provider test emails.
 The callable `emailDelivery-manage` supports `get`, `save`, `check`, and
 `test` with an organization ID and an optional site ID for site actions.
 A save writes `organizations/{orgId}.emailDelivery` and the server-owned
 `system/email-delivery:{orgId}` in one batch. The server copy governs delivery.
 It holds `provider` (sendgrid or cloudflare), `domain`, `fromAddress`, and
-`fromName`. Existing organizations default to SendGrid.
+`fromName`. Existing organizations without a configured provider continue
+to use SendGrid. A Hub can register the `emailDelivery-initializeOrganization`
+trigger at its Functions entry point to start new organizations on
+Cloudflare without choosing a domain or changing existing organizations.
+`EDGE_EMAIL_NEW_ORG_CUTOFF` (UTC) makes the same default effective from the
+organization's Firestore creation time, including before the trigger runs.
+Cloudflare organizations never fall back to SendGrid.
 
 For Cloudflare, choose a domain on a published site. The Hub checks the
 domain registry and current publication. The sender must use
 `notify.{domain}`. Save and **Check again** can provision the sending
-subdomain and check DNS. **Send test email** targets the signed-in
-administrator's verified address. The Cloudflare account needs Email Sending
+subdomain and check DNS. **Send test email** prompts the super administrator
+for one recipient and passes it to the callable as `recipient`. The
+administrator's Firebase email verification and cached DNS status do not
+gate the test. The Cloudflare account needs Email Sending
 for arbitrary recipients, an active DNS zone and a publishing token with
 zone lookup and Email Sending Write access for provisioning and sending.
 The Hub reads `CF_ACCOUNT_ID` and `CLOUDFLARE_PAGES_API_TOKEN` server-side.
 The Functions emulator skips Cloudflare requests.
 
-Publishing site settings or retrying a domain connection provisions the
-first published domain when the organization uses Cloudflare. Set
-`useOrganizationEmail` on the site and publish to use the organization
-sender directly. Draft edits have no DNS side effects. A site without a
-domain inherits the organization sender. The Hub stores verification state
-under `system/email-domain:{orgId}:{domain}` with site ID and check time.
-Sender selection checks current domain ownership and refreshes cached
-verification after one day, or five minutes for an unsuccessful check.
-Moving a domain or unpublishing stops the old site using the sender.
-Existing DNS records are retained.
+Saving settings for an already connected, published site provisions its
+sending subdomain in Hubs that register `emailDelivery-setupOnSiteSave`.
+A new domain is eligible once publication connects it. Site publication
+and domain connection retries also request provisioning. The first
+eligible domain becomes the organization sender if none was selected.
+A super administrator can set `useOrganizationEmail` under **Site Settings
+→ Domains** and publish to use the organization sender instead.
+The Hub stores DNS status as diagnostic information; it is not an approval
+or a prerequisite for sending. Sender selection still checks current
+domain ownership. Moving a domain or unpublishing stops the old site
+from using that sender. Existing DNS records are retained.
 
 Invitations and internal form notifications use the organization sender.
-Payment receipts and sign-in use the published
-site sender, then the organization sender, then the existing SendGrid
-configuration while setup is incomplete. Once an email is submitted to
-Cloudflare the Hub does not resubmit it to SendGrid. Existing delivery
+Payment receipts and sign-in use the published site sender and then the
+organization's Cloudflare sender. Cloudflare accepts or rejects the send.
+If no connected sender exists, delivery fails without using another provider.
+Existing delivery
 records retain the legacy `sendgrid` field and include `provider` on success
 where the response is stored.
 

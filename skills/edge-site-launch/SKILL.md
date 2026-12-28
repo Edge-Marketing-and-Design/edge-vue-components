@@ -189,10 +189,11 @@ step beneath that event's own URL, not to a site-root registration page.
 For organizations using Cloudflare delivery, confirm the first published
 domain is the intended visitor sender. Publishing requests the corresponding
 `notify` subdomain. A person can select **Use organization email settings**
-under Site Settings → Email Delivery before publishing to inherit the
-organization sender instead. After launch, ask the administrator to verify
-the published sender there. **Check again** can provision DNS records and
-**Send test email** sends real mail to the administrator.
+under Site Settings → Domains as a super administrator before publishing to inherit the
+organization sender instead. EMD also provisions the sender when settings
+are saved for an already connected domain. DNS status is diagnostic, not a
+manual activation step; **Send test email** lets a super administrator enter
+one address and submits real mail to it through Cloudflare.
 
 ## Optional frontend cache integration
 

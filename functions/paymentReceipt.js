@@ -4,7 +4,9 @@ const { templateRef, getTemplate, validateReceipt, deliverReceipt } = require('.
 exports.template = onCall(async (request) => {
   const { orgId, action, template } = request.data || {}
   const uid = request.auth?.uid
-  if (!uid || typeof orgId !== 'string' || !/^[\w-]{1,128}$/.test(orgId))
+  if (!uid)
+    throw new HttpsError('unauthenticated', 'Sign in to manage payment receipts.')
+  if (request.data?.uid !== uid || typeof orgId !== 'string' || !/^[\w-]{1,128}$/.test(orgId))
     throw new HttpsError('permission-denied', 'Organization administrator access is required.')
   const user = (await db.doc('users/' + uid).get()).data()
   const scopes = ['-', 'organizations-' + orgId, 'organizations-organizations-' + orgId]

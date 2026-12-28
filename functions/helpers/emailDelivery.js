@@ -6,6 +6,20 @@ const statusRef = (db, orgId, domain) => db.doc(`system/email-domain:${orgId}:${
 const read = async ref => (await ref.get()).data()
 const displayName = name => String(name || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100)
 
+const defaultSettings = (org, provider) => ({
+  provider, domain: '', fromAddress: '',
+  fromName: displayName(org?.name || org?.organizationName),
+})
+
+async function deliverySettings(db, orgId) {
+  const saved = await read(settingsRef(db, orgId))
+  if (saved) return saved
+  const org = await db.doc('organizations/' + orgId).get()
+  const cutoff = Date.parse(process.env.EDGE_EMAIL_NEW_ORG_CUTOFF || '')
+  const createdAt = org.createTime?.toMillis?.()
+  return defaultSettings(org.data(), Number.isFinite(cutoff) && createdAt >= cutoff ? 'cloudflare' : 'sendgrid')
+}
+
 async function cloudflare(path, body) {
   const token = process.env.CLOUDFLARE_PAGES_API_TOKEN
   if (!token || !process.env.CF_ACCOUNT_ID || process.env.FUNCTIONS_EMULATOR === 'true')
@@ -74,18 +88,36 @@ async function checkDomain(db, orgId, domain, provision = false) {
 }
 
 async function provisionSite(db, orgId, siteId) {
-  const settings = await read(settingsRef(db, orgId))
+  const settings = await deliverySettings(db, orgId)
   if (settings?.provider !== 'cloudflare') return
   const site = await read(db.doc(`organizations/${orgId}/published-site-settings/${siteId}`))
   const domain = siteDomains(site)[0]
-  if (!domain || site.useOrganizationEmail) return
+  if (!domain) return
+  const owner = await ownedSite(db, orgId, domain)
+  if (!owner?.active || owner.siteId !== siteId) return
+  if (!settings.domain) {
+    const ref = settingsRef(db, orgId)
+    const orgRef = db.doc('organizations/' + orgId)
+    await db.runTransaction(async (tx) => {
+      const current = (await tx.get(ref)).data() || settings
+      if (current.provider !== 'cloudflare' || current.domain) return
+      const config = {
+        ...current, domain, fromAddress: 'no-reply@notify.' + domain,
+        fromName: displayName(current.fromName || site.name),
+      }
+      tx.set(ref, config)
+      tx.update(orgRef, { emailDelivery: config })
+    })
+  }
+  const current = await deliverySettings(db, orgId)
+  if (current.provider !== 'cloudflare' || (site.useOrganizationEmail && current.domain !== domain)) return
   const previous = await read(statusRef(db, orgId, domain))
   if (previous?.siteId === siteId && previous.status === 'verified' && Date.now() - previous.checkedAt < 86400000) return
   return checkDomain(db, orgId, domain, true)
 }
 
-async function resolveSender(db, orgId, site = null, siteId = '') {
-  const config = await read(settingsRef(db, orgId))
+async function resolveSender(db, orgId, site = null, siteId = '', settings = null) {
+  const config = settings || await deliverySettings(db, orgId)
   if (config?.provider !== 'cloudflare') return null
   const siteDomain = site?.useOrganizationEmail ? '' : siteDomains(site)[0]
   for (const domain of new Set([siteDomain, config.domain])) {
@@ -94,15 +126,9 @@ async function resolveSender(db, orgId, site = null, siteId = '') {
     if (!owner?.active) continue
     const useSite = siteDomain === domain && siteId === owner.siteId
     if (!useSite && domain !== config.domain) continue
-    let state = await read(statusRef(db, orgId, domain))
-    if (state?.siteId !== owner.siteId) continue
-    const ttl = state.status === 'verified' ? 86400000 : 300000
-    if (Date.now() - state.checkedAt > ttl)
-      state = await checkDomain(db, orgId, domain)
-    if (state.status === 'verified') {
-      const from = useSite ? 'no-reply@notify.' + domain : config.fromAddress
-      return { address: from, name: displayName(useSite && site.name || config.fromName) }
-    }
+    const address = useSite ? 'no-reply@notify.' + domain : config.fromAddress
+    if (address?.endsWith('@notify.' + domain))
+      return { address, name: displayName(useSite && site.name || config.fromName) }
   }
   return null
 }
@@ -123,10 +149,13 @@ async function sendCloudflare(from, { to, subject, text, html, replyTo }) {
 }
 
 async function sendEmail(db, { orgId, siteId, site, senderName, ...message }) {
-  if (siteId && !site) site = await read(db.doc(`organizations/${orgId}/published-site-settings/${siteId}`))
-  const sender = await resolveSender(db, orgId, site, siteId)
-  // Select one transport before submitting. A timeout can follow a successful send.
-  if (sender) return sendCloudflare(sender, message)
+  const settings = await deliverySettings(db, orgId)
+  if (settings.provider === 'cloudflare') {
+    if (siteId && !site) site = await read(db.doc(`organizations/${orgId}/published-site-settings/${siteId}`))
+    const sender = await resolveSender(db, orgId, site, siteId, settings)
+    if (!sender) throw new Error('Cloudflare needs a connected site domain before it can send email.')
+    return sendCloudflare(sender, message)
+  }
   const { SENDGRID_API_KEY, SENDGRID_FROM_EMAIL } = process.env
   if (!SENDGRID_API_KEY || !SENDGRID_FROM_EMAIL) throw new Error('No verified email sender is available.')
   const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -146,4 +175,4 @@ async function sendEmail(db, { orgId, siteId, site, senderName, ...message }) {
   return { provider: 'sendgrid', status: response.status }
 }
 
-module.exports = { checkDomain, domainName, ownedSite, provisionSite, read, resolveSender, sendCloudflare, sendEmail, settingsRef, siteDomains, statusRef }
+module.exports = { checkDomain, defaultSettings, deliverySettings, domainName, ownedSite, provisionSite, read, resolveSender, sendCloudflare, sendEmail, settingsRef, siteDomains, statusRef }

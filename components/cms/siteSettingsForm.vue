@@ -100,6 +100,9 @@ const props = defineProps({
 
 const emit = defineEmits(['pushContactSpamContexts', 'update:siteReviewEnabled'])
 const edgeFirebase = inject('edgeFirebase')
+const canManageEmailDelivery = computed(() => Object.values(edgeFirebase.user?.roles || {}).some(role =>
+  role?.collectionPath === '-' && role.role === 'admin',
+))
 const { createContactSpamDefaults, createDefaults: createSiteSettingsDefaults } = useSiteSettingsTemplate()
 
 const state = reactive({
@@ -868,9 +871,6 @@ watch(() => [
       <TabsTrigger value="domains" class="min-h-9 w-full min-w-0 whitespace-normal rounded-sm px-3 py-2 text-sm leading-snug text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
         Domains
       </TabsTrigger>
-      <TabsTrigger v-if="isAdmin && siteId && siteId !== 'new'" value="email-delivery" class="min-h-9 w-full min-w-0 whitespace-normal rounded-sm px-3 py-2 text-sm leading-snug text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
-        Email Delivery
-      </TabsTrigger>
       <TabsTrigger v-if="showAppearanceTab" value="appearance" class="min-h-9 w-full min-w-0 whitespace-normal rounded-sm px-3 py-2 text-sm leading-snug text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-slate-100 dark:data-[state=active]:text-slate-900">
         Appearance
       </TabsTrigger>
@@ -964,9 +964,6 @@ watch(() => [
         {{ props.siteReviewError }}
       </p>
     </TabsContent>
-    <TabsContent v-if="isAdmin && siteId && siteId !== 'new'" value="email-delivery" class="pt-4">
-      <edge-email-delivery :org-id="organizationId" :site-id="siteId" :settings="settings" />
-    </TabsContent>
     <TabsContent value="domains" class="pt-4 space-y-4">
       <edge-shad-tags
         :model-value="props.settings.domains"
@@ -979,6 +976,16 @@ watch(() => [
       <p class="text-xs text-muted-foreground">
         Enter the domain without www. Both versions are connected automatically. Other subdomains are kept as entered.
       </p>
+      <edge-cms-boolean-card
+        v-if="canManageEmailDelivery"
+        v-model="props.settings.useOrganizationEmail"
+        name="useOrganizationEmail"
+        label="Use organization email sender"
+        checked-label="Organization sender"
+        unchecked-label="Site sender"
+      >
+        Applies to visitor sign-in emails and payment receipts after publishing. Without a connected site sender, these emails use the organization sender.
+      </edge-cms-boolean-card>
       <edge-shad-select
         v-if="showCanonicalDomain"
         :model-value="normalizeDomain(props.settings.canonicalDomain) || NO_CANONICAL_DOMAIN_VALUE"

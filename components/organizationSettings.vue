@@ -185,8 +185,12 @@ const canManageIntegrations = computed(() => {
     && ['-', orgPath, `organizations-${orgPath}`].includes(role.collectionPath),
   )
 })
+const canManageEmailDelivery = computed(() => Object.values(edgeFirebase.user?.roles || {}).some(role =>
+  role?.collectionPath === '-' && role.role === 'admin',
+))
 const manageSignInTemplate = async (orgId, action, template) => {
   const { data } = await edgeFirebase.runFunction('edgeSignIn-template', {
+    uid: edgeFirebase.user?.uid,
     orgId,
     action,
     ...(template ? { template: { subject: template.subject, html: template.html, text: template.text } } : {}),
@@ -201,6 +205,7 @@ const sharedSignInTemplate = {
 }
 const receiptAction = async (orgId, action, template) => {
   const { data } = await edgeFirebase.runFunction('paymentReceipt-template', {
+    uid: edgeFirebase.user?.uid,
     orgId, action,
     ...(template ? { template: { subject: template.subject, html: template.html, text: template.text } } : {}),
   })
@@ -217,7 +222,7 @@ const managedEmailTemplate = computed(() =>
 const settingsSections = computed(() => [
   { id: 'general', label: 'General', icon: Settings2 },
   { id: 'emailTemplates', label: 'Email Templates', icon: Mail },
-  ...(canManageIntegrations.value ? [{ id: 'emailDelivery', label: 'Email Delivery', icon: Send }] : []),
+  ...(canManageEmailDelivery.value ? [{ id: 'emailDelivery', label: 'Email Delivery', icon: Send }] : []),
   ...(canManageIntegrations.value ? [{ id: 'integrations', label: 'Integrations', icon: Plug }] : []),
 ])
 const activeSettingsSection = computed(() => state.settingsPage === 'payments' ? 'integrations' : state.settingsPage)
@@ -241,13 +246,14 @@ const openSettingsPage = (page) => {
   router.push({ query, hash: route.hash })
 }
 
-watch([canManageIntegrations, () => route.query.tab, () => route.query.section], ([allowed, tab, section]) => {
+watch([canManageIntegrations, canManageEmailDelivery, () => route.query.tab, () => route.query.section], ([allowed, deliveryAllowed, tab, section]) => {
   if (props.showClose) {
-    if (!allowed && ['integrations', 'payments', 'emailDelivery'].includes(state.settingsPage))
+    if ((!allowed && ['integrations', 'payments'].includes(state.settingsPage))
+      || (!deliveryAllowed && state.settingsPage === 'emailDelivery'))
       state.settingsPage = 'general'
     return
   }
-  if (allowed && tab === 'emailDelivery')
+  if (deliveryAllowed && tab === 'emailDelivery')
     state.settingsPage = 'emailDelivery'
   else if (allowed && tab === 'integrations')
     state.settingsPage = section === 'payments' ? 'payments' : 'integrations'
@@ -758,7 +764,7 @@ const organizationName = computed(() => String(currentOrgData.value?.name || '')
             />
           </section>
           <edge-email-delivery
-            v-else-if="state.settingsPage === 'emailDelivery' && canManageIntegrations"
+            v-else-if="state.settingsPage === 'emailDelivery' && canManageEmailDelivery"
             :org-id="targetOrganizationId"
           />
           <edge-organization-payments

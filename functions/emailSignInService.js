@@ -86,6 +86,8 @@ function createEmailSignIn({
     const uid = request.auth?.uid
     if (!uid)
       throw new HttpsError('unauthenticated', 'Sign in to manage email templates.')
+    if (request.data?.uid !== uid)
+      throw new HttpsError('permission-denied', 'The requested user must match the signed-in user.')
     const orgId = request.data?.orgId
     const user = (await db.doc(`users/${uid}`).get()).data()
     if (!validOrgId(orgId) || (fixedOrgId && orgId !== fixedOrgId) || !hasOrgAdminRole(user?.roles, orgId))
@@ -232,7 +234,9 @@ function createEmailSignIn({
     catch { origin = '' }
     const published = await publishedOrigin(origin)
     const url = resolveContinueUrl(data.continueUrl, published ? [origin] : origins, emulator)
-    const orgId = url && (orgForOrigin(origin) || published?.orgId)
+    const configuredOrgId = orgForOrigin(origin)
+    const wrongOwner = published && configuredOrgId && published.orgId !== configuredOrgId
+    const orgId = url && !wrongOwner && (configuredOrgId || published?.orgId)
     const owner = published?.orgId === orgId ? published : null
     if (email.length > 254 || !emailPattern.test(email))
       throw new HttpsError('invalid-argument', 'Enter a valid email address.')
@@ -298,8 +302,10 @@ function createEmailSignIn({
     const viaCode = code !== undefined
     const invalid = viaCode ? invalidCode : invalidLink
     const origin = request.rawRequest?.get?.('origin')
-    const orgId = orgForOrigin(origin) || (await publishedOrigin(origin))?.orgId
-    if (!validOrgId(orgId))
+    const configuredOrgId = orgForOrigin(origin)
+    const published = await publishedOrigin(origin)
+    const orgId = configuredOrgId || published?.orgId
+    if (!validOrgId(orgId) || (published && published.orgId !== orgId))
       throw invalid()
     if (email.length > 254 || !emailPattern.test(email))
       throw invalid()
