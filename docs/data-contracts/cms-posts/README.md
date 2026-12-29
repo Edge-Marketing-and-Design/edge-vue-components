@@ -2,7 +2,7 @@
 
 Status: in use for every post and event a site publishes.
 
-Last verified: 2026-12-22, per-entry Post Content, full-screen row and column
+Last verified: 2026-12-29, hosted sandbox preview intake. Previously checked: per-entry Post Content, full-screen row and column
 editing, draft rendering, ticket limits, and post-type publication status.
 
 A post is a dated entry (a post or an event) that a post template page
@@ -281,6 +281,15 @@ the mode it started in. Keep the pricing mode and tier IDs stable once
 sales start. Orders support 1–20 tickets. Order questions are asked once and
 attendee questions once per ticket, on separate steps. The renderer
 must adopt the event registration contract before these forms go public.
+
+Hosted preview is opt-in for the authenticated renderer. On the existing
+Event Registration intake, `previewEligibility` checks `siteId`, `postId` and
+`eventUrl` without writing an order. Only a published paid event with an
+active sandbox connection at its published menu path on the configured
+Pages preview host qualifies. Pass `preview: true` and those same fields
+on every hosted preview order request. Checkout rechecks the published
+route and connection before issuing or resuming a session. This does not
+enable payments in the block editor or change ordinary published orders.
 
 ## Page-defined custom post types
 

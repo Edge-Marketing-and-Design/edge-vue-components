@@ -136,6 +136,10 @@ Payment Receipt template and the site's sender before accepting payments.
 For subscriptions, include `invoice.payment_succeeded` on the Stripe webhook.
 Sandbox orders don't use up live tickets. Sandbox mode applies to
 every published event on that account, so confirm it is off before launch.
+On renderers supporting hosted sandbox preview, test the published event's
+actual detail path on the Pages preview host. Only an eligible paid event
+using sandbox credentials should allow checkout there. Verify the button
+stays disabled for live connections. Editor samples cannot test payments.
 Test the configured ticket limits with a multi-ticket order and a second
 buyer. An abandoned draft releases its seats after 15 minutes; after a
 Checkout Session is attached, verify that only Stripe's final outcome

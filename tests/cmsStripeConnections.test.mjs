@@ -99,6 +99,8 @@ const fixture = () => {
   const checkout = []
   const sessions = new Map()
   const context = {
+    CLOUDFLARE_PAGES_PROJECT: 'demo-front',
+    loadCmsOperations: () => import('../functions/helpers/cmsOperations.mjs'),
     ...crypto,
     ...requireFunction('./helpers/paymentReceipt'),
     Buffer,
@@ -447,6 +449,93 @@ test('a mixed order walks each step, charges Hub prices, and reaches the Inbox o
   assert.match(receipts[0][1].description, /2 × General, 1 × VIP/)
   assert.equal(effects.length, 0, 'never grants site membership')
   await assert.rejects(start('paid', [{ tierId: 'general', quantity: 1 }], '000000000002'), { code: 'resource-exhausted', message: 'General is sold out.' })
+})
+
+const previewFixture = async () => {
+  const f = fixture()
+  await f.add(acctA, { live: liveA })
+  f.docs.set('organizations/org/published-site-settings/site', {
+    menus: { 'Site Root': [{ item: { workshops: [{ item: 'sessions', name: 'field-sessions' }] } }] },
+  })
+  f.docs.set('organizations/org/sites/site/published/sessions', { post: true, postType: { enabled: true, event: true } })
+  Object.assign(f.docs.get('organizations/org/sites/site/published_posts/paid'), { postTypeId: 'sessions', name: 'woodland' })
+  const scope = { preview: true, postId: 'paid', eventUrl: 'https://demo-front.pages.dev/workshops/field-sessions/woodland/' }
+  const create = { ...scope, requestId: '00000000-0000-0000-0000-000000000001', tickets: [{ quantity: 2 }] }
+  return { ...f, scope, create }
+}
+
+test('hosted preview needs no custom domain and settles only sandbox inventory', async () => {
+  const { scope, create, docs, order, checkout, stored, stripeEvent, inbox } = await previewFixture()
+  const count = docs.size
+  assert.equal(JSON.stringify(await order('previewEligibility', scope)), '{"eligible":true}')
+  assert.equal(docs.size, count)
+  const { orderId, orderSecret } = await order('create', create)
+  const key = { ...scope, orderId, orderSecret }
+  await assert.rejects(order('read', { orderId, orderSecret }), { code: 'not-found' })
+  await assert.rejects(order('read', { ...key, postId: 'free' }), { code: 'not-found' })
+  await order('saveContact', { ...key, answers: buyer })
+  const payment = await order('startPayment', key)
+  assert.equal(payment.sandbox, true)
+  assert.equal(payment.publishableKey, acctA.publishable)
+  assert.equal(payment.returnUrl, scope.eventUrl + 'registration/' + orderId + '/confirmation/')
+  assert.equal(checkout[0].payload.return_url, payment.returnUrl)
+  await stripeEvent(0, paidComplete)
+  assert.equal(inbox(orderId).sandbox, true)
+  assert.equal(stored('sandbox-inventory/paid').counts.single, 2)
+  assert.equal(stored('inventory/paid'), undefined)
+})
+
+test('preview rejects unrelated hosts, paths, sites, free events and live connections before holding tickets', async () => {
+  const { scope, create, order, docs, call, checkout } = await previewFixture()
+  const count = docs.size
+  for (const change of [
+    { eventUrl: scope.eventUrl.replace('demo-front', 'other') },
+    { eventUrl: scope.eventUrl.replace('workshops/', '') },
+    { eventUrl: scope.eventUrl + '?redirect=elsewhere' },
+    { siteId: 'empty' }, { postId: 'free' },
+  ]) {
+    assert.equal((await order('previewEligibility', { ...scope, ...change })).eligible, false)
+    await assert.rejects(order('create', { ...create, ...change }))
+  }
+  await assert.rejects(order('create', { ...create, preview: false }))
+  assert.equal(docs.size, count)
+  await call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox: false })
+  assert.equal((await order('previewEligibility', scope)).eligible, false)
+  await assert.rejects(order('create', create), { code: 'failed-precondition' })
+  assert.equal(checkout.length, 0)
+  assert.equal([...docs.keys()].some(path => path.includes('event-orders/') || path.includes('inventory/')), false)
+})
+
+test('preview requests cannot cross over to normal orders or follow a changed Stripe connection', async () => {
+  const { scope, create, order, docs, checkout, add } = await previewFixture()
+  docs.get('organizations/org/published-site-settings/site').domains = ['registration.example.com']
+  const normal = { ...create, preview: false, eventUrl: 'https://registration.example.com/workshops/field-sessions/woodland/' }
+  const original = await order('create', normal)
+  await assert.rejects(order('create', create), { code: 'failed-precondition' })
+  await assert.rejects(order('startPayment', { ...scope, orderId: original.orderId, orderSecret: original.orderSecret }), { code: 'not-found' })
+  const draft = await order('create', { ...create, requestId: '00000000-0000-0000-0000-000000000002' })
+  const key = { ...scope, orderId: draft.orderId, orderSecret: draft.orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  await add({ ...acctA, id: 'another', key: 'sk_test_other', publishable: 'pk_test_other', secret: 'whsec_other' })
+  docs.get('organizations/org/sites/site/published_posts/paid').eventRegistration.connectionId = 'another'
+  await assert.rejects(order('startPayment', key), { code: 'failed-precondition' })
+  assert.equal(checkout.length, 0)
+})
+
+test('switching to live blocks both new and resumed preview checkout', async () => {
+  const { scope, create, order, call, checkout } = await previewFixture()
+  const { orderId, orderSecret } = await order('create', create)
+  const key = { ...scope, orderId, orderSecret }
+  await order('saveContact', { ...key, answers: buyer })
+  const toggle = sandbox => call('saveOrgStripeConnection', { connectionId: 'one', label: 'one', sandbox })
+  await toggle(false)
+  await assert.rejects(order('startPayment', key), { code: 'failed-precondition' })
+  assert.equal(checkout.length, 0)
+  await toggle(true)
+  await order('startPayment', key)
+  await toggle(false)
+  await assert.rejects(order('startPayment', key), { code: 'failed-precondition' })
+  assert.equal(checkout.length, 1)
 })
 
 test('checkout preserves a folder-nested event path and refuses a stale top-level return address', async () => {

@@ -51,6 +51,7 @@ const { receiptRecord, queueContentReceipt } = require('./helpers/paymentReceipt
 const CF_ACCOUNT_ID = process.env.CF_ACCOUNT_ID || ''
 const CLOUDFLARE_PAGES_API_TOKEN = process.env.CLOUDFLARE_PAGES_API_TOKEN || ''
 const CLOUDFLARE_PAGES_PROJECT = process.env.CLOUDFLARE_PAGES_PROJECT || ''
+const loadCmsOperations = () => import('./helpers/cmsOperations.mjs')
 const DOMAIN_REGISTRY_COLLECTION = 'domain-registry'
 const DOMAINS_REGISTERED_COLLECTION = 'domains-registered'
 const SITE_PAGE_PREVIEW_THUMBNAIL_VERSION = 'backend-puppeteer-v1'
@@ -702,7 +703,7 @@ const buildDomainDnsPayload = (domain, pagesTarget = '') => {
 }
 
 const normalizeSavedSiteDomains = async (ref) => {
-  const { normalizeSiteDomainSettings } = await import('./helpers/cmsOperations.mjs')
+  const { normalizeSiteDomainSettings } = await loadCmsOperations()
   return normalizeStoredSiteDomains({ db, ref, normalize: normalizeSiteDomainSettings })
 }
 
@@ -5689,7 +5690,7 @@ const validateEventRegistrationConfig = (value) => {
   return { mode, fields, connectionId, currency, pricingMode, tickets }
 }
 
-const publishedEventRegistrationConfig = async (siteRef, post) => {
+const publishedEventRegistrationConfig = async (siteRef, post, previewUrl = null) => {
   const config = post.eventRegistration
   if (!['free', 'paid'].includes(config?.mode))
     return validateEventRegistrationConfig(config)
@@ -5700,6 +5701,12 @@ const publishedEventRegistrationConfig = async (siteRef, post) => {
     const page = definition.data()
     if (page?.post !== true || page.postType?.enabled !== true || page.postType.event !== true)
       throw new HttpsError('failed-precondition', 'Publish the event post type before accepting registrations.')
+    if (previewUrl) {
+      const { postRoutePaths } = await loadCmsOperations()
+      const paths = postRoutePaths(previewUrl.menus, { [post.postTypeId]: page }, post.name)
+      if (!paths.some(path => previewUrl.path === path || previewUrl.path === path.slice(0, -1)))
+        throw new HttpsError('failed-precondition', 'This event is not available at this preview address.')
+    }
   }
   return validateEventRegistrationConfig(config)
 }
@@ -5771,6 +5778,11 @@ const readEventOrder = async (orgId, data) => {
   const order = valid && (await refs.order.get()).data()
   if (!order)
     throw new HttpsError('not-found', 'This registration was not found.')
+  if (order.preview || data.preview === true) {
+    if (!order.preview || data.preview !== true || order.stripeMode !== 'test'
+      || order.eventPostId !== data.postId || order.eventUrl !== data.eventUrl)
+      throw new HttpsError('not-found', 'This registration was not found.')
+  }
   return { refs, order }
 }
 
@@ -5846,10 +5858,51 @@ const assertEventAcceptsRegistration = (snapshot) => {
   return post
 }
 
+const previewRegistrationError = () => new HttpsError('failed-precondition', 'Sandbox registration is not available for this event.')
+
+// Only the authenticated renderer can request this scope. Derive allowed URLs
+// from published menus, never from the browser's Host header or redirect URL.
+const previewEventConfig = async (orgId, siteId, siteRef, post, eventUrl) => {
+  const origin = `https://${CLOUDFLARE_PAGES_PROJECT}.pages.dev`
+  if (!CLOUDFLARE_PAGES_PROJECT || post.eventRegistration?.mode !== 'paid' || !post.postTypeId
+    || typeof eventUrl !== 'string' || !eventUrl.startsWith(origin + '/'))
+    throw previewRegistrationError()
+  const settings = await db.collection('organizations').doc(orgId).collection('published-site-settings').doc(siteId).get()
+  const config = await publishedEventRegistrationConfig(siteRef, post, {
+    menus: settings.data()?.menus, path: eventUrl.slice(origin.length),
+  })
+  const stripe = await readOrgStripeConnection(orgId, config.connectionId)
+  if (stripe.mode !== 'test' || !stripe.publishableKey?.startsWith('pk_test_')
+    || !/^(sk|rk)_test_/.test(stripe.secretKey) || !stripe.webhookSecret)
+    throw previewRegistrationError()
+  return { config, stripe }
+}
+
+const checkPreviewEvent = async (orgId, data) => {
+  const siteId = readStripeSettingId(data.siteId)
+  const { siteRef } = getRestrictedSiteRefs(orgId, siteId)
+  const post = assertEventAcceptsRegistration(await siteRef.collection('published_posts').doc(readStripeSettingId(data.postId)).get())
+  return previewEventConfig(orgId, siteId, siteRef, post, data.eventUrl)
+}
+
+const previewEligibility = async (orgId, data) => {
+  try {
+    await checkPreviewEvent(orgId, data)
+    return { eligible: true }
+  }
+  catch (error) {
+    if (['invalid-argument', 'not-found', 'failed-precondition'].includes(error?.code))
+      return { eligible: false }
+    throw error
+  }
+}
+
 const readEventPageUrl = async (orgId, siteId, candidate) => {
   try {
     const settings = (await db.collection('organizations').doc(orgId).collection('published-site-settings').doc(siteId).get()).data() || {}
     const url = new URL(String(candidate || ''))
+    if (CLOUDFLARE_PAGES_PROJECT && url.hostname === `${CLOUDFLARE_PAGES_PROJECT}.pages.dev`)
+      throw new Error('Preview requires sandbox registration')
     const known = (Array.isArray(settings.domains) ? settings.domains : []).some((domain) => {
       const value = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0]
       return value === url.host.toLowerCase()
@@ -5990,11 +6043,13 @@ const createEventOrder = async (orgId, data) => {
   const orderId = createHash('sha256').update(`${orgId}:${siteId}:${eventPostId}:${requestId}`).digest('hex')
   const refs = eventOrderRefs(orgId, siteId, orderId)
   const post = assertEventAcceptsRegistration(await refs.siteRef.collection('published_posts').doc(eventPostId).get())
-  const config = await publishedEventRegistrationConfig(refs.siteRef, post)
+  const preview = data.preview === true
+  const eventUrl = preview ? data.eventUrl : await readEventPageUrl(orgId, siteId, data.eventUrl)
+  const checked = preview ? await previewEventConfig(orgId, siteId, refs.siteRef, post, eventUrl) : null
+  const config = checked?.config || await publishedEventRegistrationConfig(refs.siteRef, post)
   const tickets = readEventTickets(config, data.tickets)
-  const eventUrl = await readEventPageUrl(orgId, siteId, data.eventUrl)
   const amount = tickets.reduce((sum, ticket) => sum + ticket.unitAmount * ticket.quantity, 0)
-  const stripeConfig = config.mode === 'paid' ? await readOrgStripeConnection(orgId, config.connectionId) : null
+  const stripeConfig = checked?.stripe || (config.mode === 'paid' ? await readOrgStripeConnection(orgId, config.connectionId) : null)
   if (amount > 0 && !stripeConfig.publishableKey)
     throw new HttpsError('failed-precondition', 'This event can’t take payments yet. Its Stripe account needs a publishable key.')
   const now = Date.now()
@@ -6012,6 +6067,7 @@ const createEventOrder = async (orgId, data) => {
     currency: config.currency || 'usd',
     connectionId: config.connectionId || '',
     stripeMode: stripeConfig?.mode || '',
+    ...(preview ? { preview: true } : {}),
     questions: config.fields,
     answers: null,
     attendees: [],
@@ -6024,7 +6080,15 @@ const createEventOrder = async (orgId, data) => {
   const saved = await db.runTransaction(async (transaction) => {
     const [existing, inventorySnap] = await Promise.all([transaction.get(refs.order), transaction.get(refs.inventory(order))])
     const previous = existing.data()
+    if (preview) {
+      const connection = await transaction.get(getStripeConnectionRef(orgId, config.connectionId))
+      if (connection.data()?.sandbox !== true)
+        throw previewRegistrationError()
+    }
     if (previous) {
+      if ((preview || previous.preview) && (previous.preview !== preview || previous.eventUrl !== eventUrl
+        || previous.stripeMode !== 'test' || previous.connectionId !== order.connectionId))
+        throw previewRegistrationError()
       if (JSON.stringify(previous.tickets.map(ticket => [ticket.id, ticket.quantity])) !== JSON.stringify(tickets.map(ticket => [ticket.id, ticket.quantity])))
         throw new HttpsError('failed-precondition', 'Your tickets changed. Start again from the event page.')
       if (previous.status === 'draft')
@@ -6168,7 +6232,12 @@ const startEventPayment = async (orgId, data) => {
   if (!order.amount)
     throw new HttpsError('failed-precondition', 'This registration does not need a payment.')
   assertEventOrderAnswered(order)
-  const { stripe, config } = await eventStripeClient(orgId, order)
+  const previewConfig = saved.preview ? (await checkPreviewEvent(orgId, data)).stripe : null
+  if (previewConfig && previewConfig.connectionId !== saved.connectionId)
+    throw previewRegistrationError()
+  const { stripe, config } = previewConfig
+    ? { stripe: stripeClientFromConfig(previewConfig), config: previewConfig }
+    : await eventStripeClient(orgId, order)
   if (!config.publishableKey)
     throw new HttpsError('failed-precondition', 'This event can’t take payments yet. Its Stripe account needs a publishable key.')
   const confirmationUrl = new URL(order.eventUrl)
@@ -6293,6 +6362,7 @@ const cancelEventOrder = async (orgId, data) => {
 }
 
 const EVENT_ORDER_OPERATIONS = {
+  previewEligibility,
   create: createEventOrder,
   read: getEventOrder,
   saveAttendees: saveEventAttendees,
