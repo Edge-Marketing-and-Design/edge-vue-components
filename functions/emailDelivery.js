@@ -73,7 +73,7 @@ exports.manage = onCall({ timeoutSeconds: 90 }, async (request) => {
     await batch.commit()
   }
   const enabled = config.provider === 'cloudflare'
-  const inherited = siteId && (site?.useOrganizationEmail || !domains.length)
+  const inherited = siteId && !domains.length
   const domain = siteId && !inherited ? domains[0] : config.domain
   if (enabled && domain && (action === 'check' || action === 'save'))
     await checkDomain(db, orgId, domain, true)

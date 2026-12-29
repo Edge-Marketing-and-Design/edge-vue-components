@@ -4,8 +4,6 @@ import { CheckCircle2, Mail, RefreshCw, Send } from 'lucide-vue-next'
 
 const props = defineProps({
   orgId: { type: String, required: true },
-  siteId: { type: String, default: '' },
-  settings: { type: Object, default: null },
 })
 const edgeFirebase = inject('edgeFirebase')
 const result = ref(null)
@@ -23,7 +21,6 @@ const senderLocalPart = computed({
     form.value.fromAddress = value ? `${value}@notify.${form.value.domain}` : ''
   },
 })
-const draftDomain = computed(() => String(props.settings?.domains?.[0] || '').trim().toLowerCase().replace(/^www\./, ''))
 const status = computed(() => result.value?.state.status)
 const active = computed(() => result.value?.config.provider === 'cloudflare')
 let generation = 0
@@ -46,7 +43,7 @@ async function run(action, recipient = '') {
   try {
     const { data } = await edgeFirebase.runFunction('emailDelivery-manage', {
       uid: edgeFirebase.user?.uid,
-      orgId: props.orgId, siteId: props.siteId, action,
+      orgId: props.orgId, action,
       ...(action === 'save' ? { settings: { ...form.value } } : {}),
       ...(action === 'test' ? { recipient } : {}),
     }, { timeout: 95000 })
@@ -76,7 +73,7 @@ function openSendTest() {
   testOpen.value = true
 }
 
-watch(() => [props.orgId, props.siteId], () => {
+watch(() => props.orgId, () => {
   testOpen.value = false
   result.value = null
   run('get')
@@ -88,24 +85,15 @@ watch(() => [props.orgId, props.siteId], () => {
     <div class="flex items-start gap-3">
       <Mail class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
       <div>
-        <h3 class="font-semibold">{{ settings ? 'Visitor emails' : 'Organization email delivery' }}</h3>
+        <h3 class="font-semibold">Organization email delivery</h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          {{ settings ? 'Sign-in emails and payment receipts use the connected site sender.' : 'The organization sender handles staff notifications, contact forms and invitations. It also covers sites without a connected sender.' }}
+          The organization sender handles staff notifications, contact forms and invitations. With Cloudflare, sign-in emails and receipts use the connected site domain or fall back to this sender.
         </p>
       </div>
     </div>
     <p v-if="!result && busy" role="status" class="text-sm">Loading sender settings…</p>
     <template v-if="result">
-      <div v-if="settings" class="space-y-3">
-        <label class="flex items-center gap-2 text-sm font-medium">
-          <input v-model="settings.useOrganizationEmail" type="checkbox" class="size-4 accent-primary">
-          Use organization email settings
-        </label>
-        <p class="break-all text-sm text-muted-foreground">
-          After publishing, {{ settings.useOrganizationEmail || !draftDomain ? 'this site will use the organization sender.' : 'the site will request no-reply@notify.' + draftDomain + ' when Cloudflare delivery is enabled.' }}
-        </p>
-      </div>
-      <div v-else class="space-y-4">
+      <div class="space-y-4">
         <fieldset class="grid gap-4 sm:grid-cols-2" :disabled="!!busy">
           <label class="grid gap-1.5 text-sm font-medium">
             Provider
@@ -142,15 +130,14 @@ watch(() => [props.orgId, props.siteId], () => {
       </div>
       <div class="space-y-2 border-t pt-4 text-sm">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium">{{ settings ? 'Published sender' : 'Current sender' }}</span>
+          <span class="font-medium">Current sender</span>
           <span class="break-all">{{ result.sender?.address || (active ? 'Cloudflare · No connected sender yet' : 'SendGrid') }}</span>
           <span v-if="active" class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium capitalize" :class="status === 'verified' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'">
             <CheckCircle2 v-if="status === 'verified'" class="size-3.5" />{{ status }}
           </span>
         </div>
-        <p v-if="settings && !active" class="text-muted-foreground">Enable Cloudflare in Organization → Email Delivery to use a site sender.</p>
         <p v-if="active && result.domain" class="break-all text-muted-foreground">
-          {{ result.inherited ? 'Organization domain' : 'Sending domain' }} · notify.{{ result.domain }}
+          Sending domain · notify.{{ result.domain }}
         </p>
         <p v-if="result.state.message" class="text-muted-foreground">{{ result.state.message }}</p>
         <div v-if="active && result.domain" class="flex flex-wrap gap-2 pt-1">

@@ -2,7 +2,7 @@
 
 Status: in use for every site the CMS publishes.
 
-Last verified: 2026-12-16, Inbox grouping and free registration checked locally; paid intake and signed webhook behavior tested without live charges
+Last verified: 2026-12-28, automatic site email routing. On 2026-12-16, Inbox grouping and free registration checked locally; paid intake and signed webhook behavior tested without live charges
 
 A site is an organization's website: its settings, menus and domains, and
 the draft pages assembled from block instances. Publishing copies a page or
@@ -779,7 +779,8 @@ write performs the reconciliation. Source changes do not alter production data.
 
 ## Site email delivery
 
-The optional site setting `useOrganizationEmail` defaults to false.
-Publishing it selects the organization sender for visitor emails.
+Site settings have no email controls in either Hub mode. Cloudflare sign-in
+emails and receipts use the connected published site domain, falling back
+to the organization sender. Legacy `useOrganizationEmail` values are ignored.
 See the [transactional email contract](../email-templates/README.md#transactional-email-delivery)
 for domain selection, verification and fallback.

@@ -100,9 +100,6 @@ const props = defineProps({
 
 const emit = defineEmits(['pushContactSpamContexts', 'update:siteReviewEnabled'])
 const edgeFirebase = inject('edgeFirebase')
-const canManageEmailDelivery = computed(() => Object.values(edgeFirebase.user?.roles || {}).some(role =>
-  role?.collectionPath === '-' && role.role === 'admin',
-))
 const { createContactSpamDefaults, createDefaults: createSiteSettingsDefaults } = useSiteSettingsTemplate()
 
 const state = reactive({
@@ -976,16 +973,6 @@ watch(() => [
       <p class="text-xs text-muted-foreground">
         Enter the domain without www. Both versions are connected automatically. Other subdomains are kept as entered.
       </p>
-      <edge-cms-boolean-card
-        v-if="canManageEmailDelivery"
-        v-model="props.settings.useOrganizationEmail"
-        name="useOrganizationEmail"
-        label="Use organization email sender"
-        checked-label="Organization sender"
-        unchecked-label="Site sender"
-      >
-        Applies to visitor sign-in emails and payment receipts after publishing. Without a connected site sender, these emails use the organization sender.
-      </edge-cms-boolean-card>
       <edge-shad-select
         v-if="showCanonicalDomain"
         :model-value="normalizeDomain(props.settings.canonicalDomain) || NO_CANONICAL_DOMAIN_VALUE"

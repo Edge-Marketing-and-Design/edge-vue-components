@@ -1,5 +1,7 @@
 # Sign-in Link email template
 
+Last verified: 2026-12-28, automatic sender selection and provisioning.
+
 Every organization administrator sees a built-in **Sign-in Link** template
 under **Organization → Email Templates**, even when branded delivery is
 disabled. Opening the template reads the built-in default if an override is
@@ -82,8 +84,9 @@ sending subdomain in Hubs that register `emailDelivery-setupOnSiteSave`.
 A new domain is eligible once publication connects it. Site publication
 and domain connection retries also request provisioning. The first
 eligible domain becomes the organization sender if none was selected.
-A super administrator can set `useOrganizationEmail` under **Site Settings
-→ Domains** and publish to use the organization sender instead.
+In both Hub modes, only **Organization Settings → Email Delivery** exposes
+sender controls. Site settings have no override. Legacy `useOrganizationEmail`
+values do not affect provisioning or sender selection.
 The Hub stores DNS status as diagnostic information; it is not an approval
 or a prerequisite for sending. Sender selection still checks current
 domain ownership. Moving a domain or unpublishing stops the old site

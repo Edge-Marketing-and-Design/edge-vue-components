@@ -110,7 +110,7 @@ async function provisionSite(db, orgId, siteId) {
     })
   }
   const current = await deliverySettings(db, orgId)
-  if (current.provider !== 'cloudflare' || (site.useOrganizationEmail && current.domain !== domain)) return
+  if (current.provider !== 'cloudflare') return
   const previous = await read(statusRef(db, orgId, domain))
   if (previous?.siteId === siteId && previous.status === 'verified' && Date.now() - previous.checkedAt < 86400000) return
   return checkDomain(db, orgId, domain, true)
@@ -119,7 +119,7 @@ async function provisionSite(db, orgId, siteId) {
 async function resolveSender(db, orgId, site = null, siteId = '', settings = null) {
   const config = settings || await deliverySettings(db, orgId)
   if (config?.provider !== 'cloudflare') return null
-  const siteDomain = site?.useOrganizationEmail ? '' : siteDomains(site)[0]
+  const siteDomain = siteDomains(site)[0]
   for (const domain of new Set([siteDomain, config.domain])) {
     if (!domain) continue
     const owner = await ownedSite(db, orgId, domain)
