@@ -88,7 +88,7 @@ test('publish writes the normalized switches and discard restores them', async (
 
 test('the Tracking tab category switches need the master switch and a GA ID', () => {
   const form = read('../components/cms/siteSettingsForm.vue')
-  assert.match(form, /analyticsEventCategoriesDisabled = computed\(\(\) => !analyticsEventsEnabled.value \|\| !hasGoogleAnalyticsId.value\)/)
+  assert.match(form, /analyticsEventCategoriesDisabled = computed\(\(\) => !analyticsEventsEnabled.value \|\| \(props.showGoogleAnalyticsId && !hasGoogleAnalyticsId.value\)\)/)
   for (const [model, label] of [['analyticsEventForms', 'Form submissions'], ['analyticsEventContactClicks', 'Phone and email clicks'], ['analyticsEventAccountSignUps', 'Account sign-ups'], ['analyticsEventShares', 'Share clicks']])
     assert.match(form, new RegExp(`v-model="${model}"[^>]*label="${label}"\\s+:disabled="analyticsEventCategoriesDisabled"`))
   assert.match(form, /label="Send events to Google Analytics"/)

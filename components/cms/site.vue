@@ -295,6 +295,7 @@ const schemas = {
     structuredData: z.string().optional(),
     trackingFacebookPixel: z.string().optional(),
     trackingGoogleAnalytics: z.string().optional(),
+    trackingGoogleAnalyticsOff: z.boolean().optional(),
     trackingAdroll: z.string().optional(),
     trackingAdrollPixelId: z.string().optional(),
     trackingConsentEnabled: z.boolean().optional(),
@@ -1421,6 +1422,7 @@ const isSiteDiff = computed(() => {
       structuredData: publishedSite.structuredData,
       trackingFacebookPixel: publishedSite.trackingFacebookPixel,
       trackingGoogleAnalytics: publishedSite.trackingGoogleAnalytics,
+      trackingGoogleAnalyticsOff: publishedSite.trackingGoogleAnalyticsOff === true,
       trackingAdroll: publishedSite.trackingAdroll,
       trackingAdrollPixelId: publishedSite.trackingAdrollPixelId || '',
       trackingConsentEnabled: publishedSite.trackingConsentEnabled !== false,
@@ -1461,6 +1463,7 @@ const isSiteDiff = computed(() => {
       structuredData: siteData.value.structuredData,
       trackingFacebookPixel: siteData.value.trackingFacebookPixel,
       trackingGoogleAnalytics: siteData.value.trackingGoogleAnalytics,
+      trackingGoogleAnalyticsOff: siteData.value.trackingGoogleAnalyticsOff === true,
       trackingAdroll: siteData.value.trackingAdroll,
       trackingAdrollPixelId: siteData.value.trackingAdrollPixelId || '',
       trackingConsentEnabled: siteData.value.trackingConsentEnabled !== false,
@@ -1506,6 +1509,7 @@ const SITE_SETTINGS_DIFF_FIELDS = [
   { key: 'sitemap', label: 'Sitemaps', format: 'json' },
   { key: 'trackingFacebookPixel', label: 'Facebook Pixel' },
   { key: 'trackingGoogleAnalytics', label: 'Google Analytics' },
+  { key: 'trackingGoogleAnalyticsOff', label: 'No Google Analytics', format: 'boolean' },
   { key: 'trackingAdroll', label: 'AdRoll Advertiser ID' },
   { key: 'trackingAdrollPixelId', label: 'AdRoll Pixel ID' },
   { key: 'trackingConsentEnabled', label: 'Require Tracking Consent', format: 'boolean' },
@@ -1595,6 +1599,10 @@ const siteSettingsDiffDetails = computed(() => {
     if (field.key === 'trackingConsentEnabled') {
       baseValue = baseValue !== false
       compareValue = compareValue !== false
+    }
+    if (field.key === 'trackingGoogleAnalyticsOff') {
+      baseValue = baseValue === true
+      compareValue = compareValue === true
     }
     if (field.key === 'trackingConsentMessage') {
       baseValue = baseValue || defaultSiteSettings.trackingConsentMessage
@@ -1698,6 +1706,7 @@ const discardSiteSettings = async () => {
       structuredData: publishedSite.structuredData || '',
       trackingFacebookPixel: publishedSite.trackingFacebookPixel || '',
       trackingGoogleAnalytics: publishedSite.trackingGoogleAnalytics || '',
+      trackingGoogleAnalyticsOff: publishedSite.trackingGoogleAnalyticsOff === true,
       trackingAdroll: publishedSite.trackingAdroll || '',
       trackingAdrollPixelId: publishedSite.trackingAdrollPixelId || '',
       trackingConsentEnabled: publishedSite.trackingConsentEnabled !== false,
@@ -5595,6 +5604,7 @@ const siteSettingsWorkingDocUpdates = (workingDoc) => {
                 :site-review-error="siteReviewError"
                 :enable-media-picker="true"
                 :site-id="props.site"
+                :organization-sites="sitesCollection || {}"
                 :domain-error="domainError"
                 :settings-open="state.siteSettings"
                 :show-sitemaps="isPersistedSiteRoute"

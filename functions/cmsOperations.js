@@ -1699,7 +1699,16 @@ const gatherSiteReadiness = async ({ orgId, siteId }) => {
   for (const blockId of checked)
     blockChecks[blockId] = await validation.validateBlock({ ...blocks[blockId] }, { knownThemeIds, renderTemplate: engine.renderTemplateAsync })
 
-  const report = core.buildSiteReadiness({ site, theme: themeSnap?.exists ? themeSnap.data() : null, pages, published, blocks, drafts, blockChecks, mediaHosts: mediaHosts(), templates })
+  // Other sites on the same Google Analytics ID.
+  const sites = {}
+  const analyticsId = String(site.trackingGoogleAnalytics || '').trim()
+  if (analyticsId && !templates) {
+    const sharing = await org.collection('sites').where('trackingGoogleAnalytics', '==', analyticsId).get()
+    for (const doc of sharing.docs)
+      sites[doc.id] = doc.data() || {}
+  }
+
+  const report = core.buildSiteReadiness({ siteId, sites, site, theme: themeSnap?.exists ? themeSnap.data() : null, pages, published, blocks, drafts, blockChecks, mediaHosts: mediaHosts(), templates })
   const blockCount = Object.keys(blocks).length
   const morePages = pagesSnap.size > READINESS_MAX_PAGES || publishedSnap.size > READINESS_MAX_PAGES
   const truncated = morePages || blockCount > READINESS_MAX_BLOCK_CHECKS

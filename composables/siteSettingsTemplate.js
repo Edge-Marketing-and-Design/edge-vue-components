@@ -35,6 +35,7 @@ export const useSiteSettingsTemplate = () => {
       structuredData: { bindings: { 'field-type': 'textarea', 'label': 'Structured Data (JSON-LD)' }, cols: '12', value: defaults.structuredData },
       trackingFacebookPixel: { bindings: { 'field-type': 'text', 'label': 'Facebook Pixel ID' }, cols: '12', value: defaults.trackingFacebookPixel },
       trackingGoogleAnalytics: { bindings: { 'field-type': 'text', 'label': 'Google Analytics ID' }, cols: '12', value: defaults.trackingGoogleAnalytics },
+      trackingGoogleAnalyticsOff: { value: defaults.trackingGoogleAnalyticsOff },
       trackingAdroll: { bindings: { 'field-type': 'text', 'label': 'AdRoll Advertiser ID' }, cols: '12', value: defaults.trackingAdroll },
       trackingAdrollPixelId: { bindings: { 'field-type': 'text', 'label': 'AdRoll Pixel ID' }, cols: '12', value: defaults.trackingAdrollPixelId },
       trackingConsentEnabled: { bindings: { 'field-type': 'boolean', 'label': 'Require Tracking Consent' }, cols: '12', value: defaults.trackingConsentEnabled },

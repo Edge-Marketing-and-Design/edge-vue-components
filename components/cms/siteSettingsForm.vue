@@ -1,6 +1,6 @@
 <script setup lang="js">
 import { CheckCircle2, CircleAlert, Eye, Loader2, RefreshCw } from 'lucide-vue-next'
-import { normalizeAnalyticsEvents, normalizeSiteDomainSettings } from '../../lib/cmsOperations'
+import { googleAnalyticsIdProblem, isMissingGoogleAnalytics, normalizeAnalyticsEvents, normalizeSiteDomainSettings, sitesSharingGoogleAnalytics } from '../../lib/cmsOperations'
 
 const props = defineProps({
   splashTheme: { type: [Object, String], default: null },
@@ -47,6 +47,15 @@ const props = defineProps({
   siteId: {
     type: String,
     default: '',
+  },
+  organizationSites: {
+    type: Object,
+    default: () => ({}),
+  },
+  // Off for theme defaults: an Analytics ID belongs to one site.
+  showGoogleAnalyticsId: {
+    type: Boolean,
+    default: true,
   },
   domainError: {
     type: String,
@@ -384,6 +393,15 @@ const trackingConsentMessage = computed({
 })
 
 const hasGoogleAnalyticsId = computed(() => !!String(props.settings?.trackingGoogleAnalytics || '').trim())
+const googleAnalyticsProblem = computed(() => googleAnalyticsIdProblem(props.settings?.trackingGoogleAnalytics))
+const googleAnalyticsMissing = computed(() => isMissingGoogleAnalytics(props.settings))
+const googleAnalyticsSharedWith = computed(() => sitesSharingGoogleAnalytics(props.settings, props.organizationSites, props.siteId))
+const googleAnalyticsOff = computed({
+  get: () => props.settings?.trackingGoogleAnalyticsOff === true,
+  set: (value) => {
+    Reflect.set(props.settings, 'trackingGoogleAnalyticsOff', !!value)
+  },
+})
 const analyticsEvents = computed(() => normalizeAnalyticsEvents(props.settings?.analyticsEvents))
 // Turning the master switch off keeps the category values; nothing is sent
 // while it is off.
@@ -398,7 +416,7 @@ const analyticsEventForms = analyticsEventSwitch('forms')
 const analyticsEventContactClicks = analyticsEventSwitch('contactClicks')
 const analyticsEventAccountSignUps = analyticsEventSwitch('accountSignUps')
 const analyticsEventShares = analyticsEventSwitch('shares')
-const analyticsEventCategoriesDisabled = computed(() => !analyticsEventsEnabled.value || !hasGoogleAnalyticsId.value)
+const analyticsEventCategoriesDisabled = computed(() => !analyticsEventsEnabled.value || (props.showGoogleAnalyticsId && !hasGoogleAnalyticsId.value))
 
 const normalizeDomain = (value) => {
   if (!value)
@@ -1655,12 +1673,39 @@ watch(() => [
           name="trackingFacebookPixel"
           placeholder="123456789012345"
         />
-        <edge-shad-input
-          v-model="props.settings.trackingGoogleAnalytics"
-          label="Google Analytics ID"
-          name="trackingGoogleAnalytics"
-          placeholder="G-XXXXXXX"
-        />
+        <div v-if="props.showGoogleAnalyticsId" class="space-y-2">
+          <edge-shad-input
+            v-model="props.settings.trackingGoogleAnalytics"
+            label="Google Analytics ID"
+            name="trackingGoogleAnalytics"
+            placeholder="G-XXXXXXX"
+          />
+          <div role="status" class="space-y-2 text-xs empty:hidden">
+            <p v-if="googleAnalyticsProblem" class="text-destructive">
+              {{ googleAnalyticsProblem }}
+            </p>
+            <p v-if="googleAnalyticsMissing" class="text-destructive">
+              This site has a real domain but no Google Analytics ID, so its visits aren't recorded there.
+            </p>
+            <p v-if="googleAnalyticsSharedWith.length" class="text-muted-foreground">
+              Also used by {{ googleAnalyticsSharedWith.join(', ') }}. Visits to these sites are counted together.
+            </p>
+          </div>
+          <edge-cms-boolean-card
+            v-if="!hasGoogleAnalyticsId"
+            v-model="googleAnalyticsOff"
+            name="trackingGoogleAnalyticsOff"
+            label="No Google Analytics"
+            class="w-full"
+            checked-label="Not Used"
+            unchecked-label="Not Set Up"
+          >
+            Turn this on when the site should not use Google Analytics. Site checks then stop reporting a missing ID.
+          </edge-cms-boolean-card>
+        </div>
+        <p v-else class="text-sm text-muted-foreground">
+          Each site has its own Google Analytics ID, so a theme can't set one.
+        </p>
         <div class="space-y-3 rounded-xl border border-border/60 p-4">
           <edge-cms-boolean-card
             v-model="analyticsEventsEnabled"
@@ -1675,7 +1720,7 @@ watch(() => [
           <p class="text-xs text-muted-foreground">
             Events need the site renderer's event support before any are sent. Which events count as key events is set in Google Analytics.
           </p>
-          <p v-if="!hasGoogleAnalyticsId" class="text-xs text-muted-foreground">
+          <p v-if="props.showGoogleAnalyticsId && !hasGoogleAnalyticsId" class="text-xs text-muted-foreground">
             Add a Google Analytics ID to choose events.
           </p>
           <div class="space-y-3">

@@ -164,6 +164,9 @@ from being finished:
 | `site.favicon`, `site.logo` | No favicon; no logo (or, with `logoType: 'text'`, no logo text) (warnings) |
 | `site.contact-email` | No site contact email: forms without their own `emailTo` send nowhere (warning) |
 | `site.placeholder-domain` | A domain ending in `.test` (the placeholder `site.create` takes until launch) (warning) |
+| `site.analytics-missing` | A real domain, no Google Analytics ID, and "No Google Analytics" not turned on in the Hub's Tracking settings (warning) |
+| `site.analytics-id` | `trackingGoogleAnalytics` is not a GA4 measurement ID (`G-…`) (warning; `site.settings` refuses such a value) |
+| `site.analytics-shared` | Other sites in the organization use the same Google Analytics ID; the message names them (info) |
 | `page.unlisted` | A draft page in no menu, so it has no route (warning) |
 | `page.chrome-missing` | A page lacks a synced block that more than half of the pages (at least two) carry as site chrome (warning; `blockId` names it) |
 | `form.no-recipient` | A form instance (its schema has `emailTo`) with no `emailTo` value on a site with no contact email (error) |
@@ -223,7 +226,8 @@ from editor output:
   (`seedMenusFromTheme`, the same helpers as `site.vue`
   `seedNewSiteFromTheme`: unique slugs across both root menus, folders kept,
   external links copied, custom structured data locked from AI) and the
-  theme's `defaultSiteSettings` for settings still at their defaults.
+  theme's `defaultSiteSettings` for settings still at their defaults, except
+  the Google Analytics ID, which each site sets for itself.
   Nothing is published and no `published-site-settings` are written.
 - **Blank page:** `menu.vue` `buildPagePayloadFromTemplate` without a
   template, including the default page structured data.

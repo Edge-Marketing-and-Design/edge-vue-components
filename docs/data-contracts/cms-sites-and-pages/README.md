@@ -44,6 +44,18 @@ share.
 
 <!-- fields: site generated from CMS_DOCUMENT_FIELDS -->
 
+### Google Analytics ID
+
+`trackingGoogleAnalytics` holds one GA4 measurement ID (`G-` and capital
+letters or numbers). The Tracking tab warns about another format, about a real
+domain with no ID, and about an ID another site in the organization uses; the
+warnings never block a save. `site.settings` refuses another format. A theme's
+default is never copied to a new site, and the theme editor doesn't offer it.
+
+`trackingGoogleAnalyticsOff` records that a site deliberately has none. It
+defaults to `false`; missing and `false` compare equally. It only silences the
+missing-ID check: the renderer doesn't read it.
+
 ### Branding artwork and icon preview
 
 `appIcon` is an optional Site string URL for installed-app artwork, separate

@@ -147,6 +147,9 @@ the color choices resolve against the theme being edited. These defaults do
 not update existing sites. See the sites-and-pages Splash screen settings
 contract for the fields and preview behavior.
 
+Default Site Settings has no Google Analytics ID: each site sets its own, and
+a value stored on an older theme is never copied to a new site.
+
 ### Older themes
 
 Themes created before the baseline (each Hub's "This Hub" section names

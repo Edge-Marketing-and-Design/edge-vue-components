@@ -43,8 +43,8 @@
       "id": "analytics",
       "rule": "Tracking ids that exist are set; consent stays on with the standard message unless the owner says otherwise.",
       "set": "site.settings trackingGoogleAnalytics, trackingFacebookPixel, trackingAdroll, trackingAdrollPixelId, trackingConsentEnabled, trackingConsentMessage",
-      "check": { "answers": ["trackingGoogleAnalytics", "trackingFacebookPixel", "trackingAdroll", "trackingAdrollPixelId", "trackingConsentEnabled"] },
-      "note": "A Google Analytics property that doesn't exist yet is created or linked by a person at launch."
+      "check": { "readiness": ["site.analytics-id"], "answers": ["trackingGoogleAnalytics", "trackingFacebookPixel", "trackingAdroll", "trackingAdrollPixelId", "trackingConsentEnabled"] },
+      "note": "A Google Analytics property that doesn't exist yet is created or linked by a person at launch. A theme never supplies the Google Analytics ID."
     },
     {
       "id": "sitemaps",

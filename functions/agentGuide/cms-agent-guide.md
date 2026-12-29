@@ -91,6 +91,10 @@ Shared Edge source: `edge/functions/agentGuide/cms-agent-guide.md`.
 - **Domains:** `site.create` needs a domain; a new site takes a placeholder
   `<site-slug>.test`. A person sets the real domain at launch, and readiness
   warns while it is on `.test` (`site.placeholder-domain`).
+- **Google Analytics:** `trackingGoogleAnalytics` takes the site's own GA4
+  measurement ID (`G-…`); anything else is refused (`site.analytics-id`).
+  Never reuse another site's ID or invent one. With no ID on a real domain,
+  readiness warns (`site.analytics-missing`): ask the person for it.
 
 ## Custom post types
 

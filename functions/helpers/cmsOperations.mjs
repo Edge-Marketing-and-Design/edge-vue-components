@@ -709,10 +709,48 @@ const listedPageIds = (menus) => {
 // A site still on a placeholder domain (site.create's `<slug>.test`).
 export const isPlaceholderDomain = domain => /\.test$/i.test(String(domain || '').trim())
 
+// ---- Google Analytics ID (`trackingGoogleAnalytics`) ----
+
+const googleAnalyticsId = settings => String(settings?.trackingGoogleAnalytics || '').trim()
+// IP addresses, bare names (localhost) and *.localhost never get visitors.
+const isPublicDomain = (domain) => {
+  const host = String(domain || '').trim().toLowerCase().replace(/:\d+$/, '')
+  return /\.[a-z][a-z0-9-]*$/.test(host) && !host.endsWith('.localhost') && !isPlaceholderDomain(host)
+}
+
+// Why a value is not a GA4 measurement ID, or '' when it is one or is empty.
+export const googleAnalyticsIdProblem = (value) => {
+  const id = String(value || '').trim()
+  if (!id || (/^G-[A-Z0-9]{4,}$/.test(id) && !/^G-X+$/.test(id)))
+    return ''
+  if (/^UA-/i.test(id))
+    return `"${id}" is a Universal Analytics ID, which no longer collects data. Use the GA4 measurement ID, which starts with G-.`
+  if (/^GTM-/i.test(id))
+    return `"${id}" is a Tag Manager ID. Use the GA4 measurement ID, which starts with G-.`
+  return `"${id}" is not a GA4 measurement ID: G- followed by capital letters and numbers.`
+}
+
+// A site with a real domain, no ID, and no recorded choice to go without one.
+export const isMissingGoogleAnalytics = settings => !googleAnalyticsId(settings)
+  && settings?.trackingGoogleAnalyticsOff !== true
+  && (Array.isArray(settings?.domains) ? settings.domains : []).some(isPublicDomain)
+
+// Names of the organization's other sites that use this site's ID.
+// `sites`: { [siteId]: site }. The templates site is not a website.
+export const sitesSharingGoogleAnalytics = (settings, sites = {}, siteId = '') => {
+  const id = googleAnalyticsId(settings)
+  if (!id)
+    return []
+  return Object.entries(sites || {})
+    .filter(([otherId, other]) => otherId !== siteId && otherId !== 'templates' && googleAnalyticsId(other) === id)
+    .map(([otherId, other]) => String(other?.name || otherId))
+    .sort()
+}
+
 // The site setup standard's automatic checks (edge-site-setup): branding,
-// contact email, a placeholder domain, pages in a menu, and site chrome
+// contact email, a placeholder domain, Google Analytics, pages in a menu, and site chrome
 // (synced blocks) on every page that has the rest of the site's chrome.
-const siteSetupItems = ({ site = {}, pages = {} }) => {
+const siteSetupItems = ({ site = {}, pages = {}, siteId = '', sites = {} }) => {
   const items = []
   const add = (severity, code, message, where = {}) => items.push({ severity, code, message, ...where })
   if (!String(site.favicon || '').trim())
@@ -725,6 +763,14 @@ const siteSetupItems = ({ site = {}, pages = {} }) => {
   const placeholders = (Array.isArray(site.domains) ? site.domains : []).filter(isPlaceholderDomain)
   if (placeholders.length)
     add('warning', 'site.placeholder-domain', `The site is on a placeholder domain (${placeholders.join(', ')}); a person sets the real domain in the Hub's site settings at launch.`)
+  const analyticsProblem = googleAnalyticsIdProblem(site.trackingGoogleAnalytics)
+  if (analyticsProblem)
+    add('warning', 'site.analytics-id', `Google Analytics: ${analyticsProblem}`)
+  if (isMissingGoogleAnalytics(site))
+    add('warning', 'site.analytics-missing', 'The site has a real domain and no Google Analytics ID (site.settings trackingGoogleAnalytics). If it should have none, a person turns on "No Google Analytics" in the Hub\'s Tracking settings.')
+  const sharing = sitesSharingGoogleAnalytics(site, sites, siteId)
+  if (sharing.length)
+    add('info', 'site.analytics-shared', `The site's Google Analytics ID is also used by ${sharing.join(', ')}, so their visits are counted together.`)
   const listed = listedPageIds(site.menus)
   for (const [pageId, page] of Object.entries(pages)) {
     if (!listed.has(pageId))
@@ -758,6 +804,8 @@ const siteSetupItems = ({ site = {}, pages = {} }) => {
 // - drafts: { [blockId]: open draft revision number }
 // - blockChecks: { [blockId]: { errors: [...], warnings: [...] } }
 // - site, theme (null when missing)
+// - siteId, sites: { [siteId]: { name, trackingGoogleAnalytics } } for the
+//   organization's sites, to report a shared Google Analytics ID
 // - mediaHosts: the Hub's media hosts; when given, image URLs on other hosts
 //   in values, block markup and site settings are reported (media.external-image)
 // - templates: true for the templates site, whose pages are templates: the
@@ -765,7 +813,7 @@ const siteSetupItems = ({ site = {}, pages = {} }) => {
 //   note that changes reach new copies only (template.copies)
 // Returns { ready, counts: { error, warning, info }, items } with items
 // { severity, code, message, pageId?, instanceId?, blockId? }.
-export const buildSiteReadiness = ({ site = {}, theme = null, pages = {}, published = {}, blocks = {}, drafts = {}, blockChecks = {}, mediaHosts = null, templates = false }) => {
+export const buildSiteReadiness = ({ siteId = '', sites = {}, site = {}, theme = null, pages = {}, published = {}, blocks = {}, drafts = {}, blockChecks = {}, mediaHosts = null, templates = false }) => {
   const items = []
   const add = (severity, code, message, where = {}) => items.push({ severity, code, message, ...where })
 
@@ -778,7 +826,7 @@ export const buildSiteReadiness = ({ site = {}, theme = null, pages = {}, publis
     else if (!theme)
       add('error', 'site.theme-missing', `The site's theme "${site.theme}" does not exist.`)
     items.push(...seoReadinessItems(site, { subject: 'The site' }))
-    items.push(...siteSetupItems({ site, pages }))
+    items.push(...siteSetupItems({ site, pages, siteId, sites }))
   }
   const externalImages = (value, where, subject) => {
     if (!mediaHosts)
@@ -1212,6 +1260,7 @@ export const siteSettingsDefaults = () => ({
   structuredData: buildSiteStructuredData(),
   trackingFacebookPixel: '',
   trackingGoogleAnalytics: '',
+  trackingGoogleAnalyticsOff: false,
   trackingAdroll: '',
   trackingAdrollPixelId: '',
   trackingConsentEnabled: true,
@@ -1424,13 +1473,16 @@ const shouldApplyThemeSetting = (currentValue, baseValue) => {
   return areEqualNormalized(currentValue, baseValue)
 }
 
+// Settings that belong to one site. A theme's stored value is never copied.
+const SITE_ONLY_SETTINGS = ['trackingGoogleAnalytics', 'trackingGoogleAnalyticsOff']
+
 export const buildThemeSettingsPayload = (themeDoc = {}, siteDoc = {}) => {
   if (!themeDoc?.defaultSiteSettings || typeof themeDoc.defaultSiteSettings !== 'object' || Array.isArray(themeDoc.defaultSiteSettings))
     return {}
   const baseDefaults = siteSettingsDefaults()
   const payload = {}
   for (const [key, baseValue] of Object.entries(baseDefaults)) {
-    if (!(key in themeDoc.defaultSiteSettings))
+    if (!(key in themeDoc.defaultSiteSettings) || SITE_ONLY_SETTINGS.includes(key))
       continue
     let themeValue = themeDoc.defaultSiteSettings[key]
     if (key === 'structuredData' && typeof themeValue === 'string' && !themeValue.trim())
@@ -1651,6 +1703,8 @@ export const siteSettingsProblems = (settings, { mediaHosts = [] } = {}) => {
     }
     if (key === 'contactEmail' && !EMAIL_PATTERN.test(value.trim()))
       add('fields.type', 'contactEmail must be an email address.')
+    if (key === 'trackingGoogleAnalytics' && googleAnalyticsIdProblem(value))
+      add('site.analytics-id', `trackingGoogleAnalytics: ${googleAnalyticsIdProblem(value)}`)
     if (key === 'logoType' && !SITE_LOGO_TYPES.includes(value))
       add('fields.type', `logoType must be one of: ${SITE_LOGO_TYPES.join(', ')}.`)
     if (key === 'menuPosition' && !SITE_MENU_POSITIONS.includes(value))
@@ -2231,7 +2285,7 @@ export const CMS_OPERATION_SPECS = Object.freeze({
       settings: { type: 'object', required: true, fields: SITE_SETTINGS_FIELDS, note: '`trackingConsentEnabled` is true or false, `sitemap` an object, the rest strings. `logoType` is image or text, `menuPosition` left, center or right, `contactEmail` an email address. An empty string clears a setting. `sitemap` is `{ posts, collections, apis }` (sites-and-pages contract, Per-site sitemap configuration): `posts` is a map of true/false Enable Sitemap choices for `post`, `event` and `page:<pageId>` (this site\'s custom post types), merged into the stored choices; `collections` and `apis` (the Dev Mode lists) replace the stored lists when given. Generated post sitemap entries follow when a person publishes the site settings.' },
     },
     result: '{ siteId }',
-    problems: ['site.not-found', 'site.templates-site', 'fields.not-allowed', 'fields.type', 'site.settings-media', 'site.splash-color', 'site.sitemap', 'site.no-fields'],
+    problems: ['site.not-found', 'site.templates-site', 'fields.not-allowed', 'fields.type', 'site.settings-media', 'site.analytics-id', 'site.splash-color', 'site.sitemap', 'site.no-fields'],
   },
   'site.menus': {
     scope: 'site',
@@ -2493,6 +2547,7 @@ export const CMS_OPERATION_PROBLEMS = Object.freeze({
   'page.not-found': 'No draft page with that id on the site (cms_list_pages).',
   'page.templates-site': 'Template pages are created with template.create; page.create is for site pages.',
   'site.templates-site': 'The templates site has no settings or menus of its own; change templates with template.update and the page block operations.',
+  'site.analytics-id': 'trackingGoogleAnalytics must be the site\'s own GA4 measurement ID: G- followed by capital letters and numbers.',
   'site.splash-color': 'splashBackgroundColor must be a color key of the site\'s theme (`theme.extend.colors`, dots for nested colors, the parent key for a DEFAULT), never a CSS color; the message lists the keys.',
   'site.settings-media': 'Image settings must be Hub media URLs: upload the file with cms_upload_media and use the URL it returns.',
   'site.sitemap': 'sitemap is invalid: posts choices must be true/false for "post", "event" or "page:<id>" of an enabled custom post type on this site; collection and API entries follow the Sitemaps tab\'s rules. The message says which.',
@@ -2750,7 +2805,8 @@ export const CMS_DOCUMENT_FIELDS = Object.freeze({
       { names: ['menuPosition'], type: 'string', meaning: 'Navigation alignment (`right` by default).' },
       { names: ['contactEmail', 'contactPhone'], type: 'strings', meaning: 'Contact details blocks read from the site record and contact forms send to.' },
       { names: ['metaTitle', 'metaDescription', 'structuredData'], type: 'strings', meaning: 'Site SEO. `structuredData` is a JSON-LD string; the default is a `WebSite` with a publisher `Organization` and the `{{cms-site}}` and `{{cms-logo}}` tokens (`buildSiteStructuredData`).' },
-      { names: ['trackingFacebookPixel', 'trackingGoogleAnalytics', 'trackingAdroll', 'trackingAdrollPixelId'], type: 'strings', meaning: 'Tracking ids.' },
+      { names: ['trackingFacebookPixel', 'trackingGoogleAnalytics', 'trackingAdroll', 'trackingAdrollPixelId'], type: 'strings', meaning: 'Tracking ids. `trackingGoogleAnalytics` is the site\'s own GA4 measurement id (`G-…`); a theme\'s default is never copied to it.' },
+      { names: ['trackingGoogleAnalyticsOff'], type: 'boolean', meaning: 'The site deliberately has no Google Analytics, so readiness doesn\'t report a missing id. It doesn\'t stop a set id from loading.', writtenBy: 'the Hub\'s Tracking settings' },
       { names: ['trackingConsentEnabled', 'trackingConsentMessage'], type: 'boolean, string', meaning: 'The consent banner and its text (`DEFAULT_TRACKING_CONSENT_MESSAGE`).' },
       { names: ['analyticsEvents'], type: 'object', meaning: '`{ enabled, forms, contactClicks, accountSignUps, shares }`, all booleans, `false` by default (`normalizeAnalyticsEvents`): which events the public site sends to analytics.' },
       { names: ['sureFeedURL'], type: 'string', meaning: 'External feed URL.' },
@@ -2804,7 +2860,7 @@ export const CMS_DOCUMENT_FIELDS = Object.freeze({
       { names: ['extraCSS'], type: 'string', meaning: 'CSS appended after the generated utilities: `@font-face` rules, decorative classes, patterns. `\'\'` when empty.' },
       { names: ['defaultPages'], type: 'array', meaning: 'Legacy list of template pages `{ pageId, name, menuTitle?, disableRename?, disableDelete? }`; used to seed a site only when `defaultMenus` is empty. `[]` on new themes.' },
       { names: ['defaultMenus'], type: 'object', meaning: 'The menus a new site starts with: `{ \'Site Root\': [entry], \'Not In Menu\': [entry] }`, shaped as a site\'s menus with template page ids. Each page entry becomes a page copied from the templates site.' },
-      { names: ['defaultSiteSettings'], type: 'object', meaning: 'Site settings a new site takes for every setting still at its default (`buildThemeSettingsPayload`): the keys of `siteSettingsDefaults`.', writtenBy: 'the theme operations and the theme editor, when set' },
+      { names: ['defaultSiteSettings'], type: 'object', meaning: 'Site settings a new site takes for every setting still at its default (`buildThemeSettingsPayload`): the keys of `siteSettingsDefaults`, except the Google Analytics id, which is each site\'s own.', writtenBy: 'the theme operations and the theme editor, when set' },
       { names: ['version'], type: 'number', meaning: 'Hub document version counter; `1` on creation.' },
       { names: ['docId', 'doc_created_at', 'last_updated', 'uid'], type: 'string, numbers, uid', meaning: 'Bookkeeping the Hub\'s document wrapper and the operations add: the document id, creation and last save times in milliseconds, and who saved last.' },
     ],

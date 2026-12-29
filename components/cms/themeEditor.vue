@@ -1831,6 +1831,7 @@ onBeforeUnmount(() => {
             :show-theme-fields="false"
             :is-admin="true"
             :enable-media-picker="false"
+            :show-google-analytics-id="false"
             plain-branding-fields
             editable-contact-spam-contexts
             :show-contact-spam-context-push="showDevOnlyActions"

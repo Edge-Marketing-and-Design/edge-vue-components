@@ -119,8 +119,12 @@ done; then verify what you can:
    Verify: readiness has no `page.unpublished` or `block.unreleased`.
 4. **Google Analytics** (`launch.analytics`): create or link the property
    and set its measurement id in the site settings if it wasn't set at
-   setup (then publish the settings). Verify: the site settings'
-   `trackingGoogleAnalytics`.
+   setup (then publish the settings). If the site should have none, turn on
+   "No Google Analytics" in the Tracking settings instead. Verify: the site
+   settings' `trackingGoogleAnalytics`, and with the real domain set,
+   readiness reports no `site.analytics-missing` or `site.analytics-id`. A
+   `site.analytics-shared` note means another site uses the same ID: confirm
+   it is meant.
 5. **MyStats** (`launch.mystats`): set the site up in MyStats through the
    Claude session that works in the `EdgeMyStats` project. Record whether
    the person says it was done; you don't check it.
