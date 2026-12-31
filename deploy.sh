@@ -248,17 +248,16 @@ NODE
   echo ""
 }
 
-deploy_selected_functions() {
+plan_selected_functions() {
   set -- --project "$(resolve_project_id)" --region "$(resolve_functions_region)"
   if [ "$all_functions" -eq 1 ]; then set -- "$@" --all-functions; fi
   if [ "$allow_broad" -eq 1 ]; then set -- "$@" --allow-broad; fi
-  if [ "$plan_functions" -eq 1 ]; then set -- "$@" --plan-functions; fi
-  node edge/scripts/deploy-functions.cjs "$@"
+  node edge/scripts/deploy-functions.cjs "$@" --plan-functions
 }
 
 # Preview selection without builds, installs, IAM updates or cloud-state writes.
 if [ "$plan_functions" -eq 1 ]; then
-  deploy_selected_functions
+  plan_selected_functions
   exit 0
 fi
 
@@ -272,6 +271,8 @@ fi
 node edge/scripts/deploy-functions.cjs --project "$(resolve_project_id)" --region "$(resolve_functions_region)" --check-lock
 
 check_repo "." "root"
+# Everything after this releases exactly this commit, or stops.
+RELEASE_COMMIT="$(git rev-parse HEAD)"
 warn_edge_subtree_sync
 check_pnpm_package_versions
 
@@ -281,12 +282,12 @@ if [ "$all_functions" -eq 0 ] && [ "$allow_broad" -eq 0 ]; then
   node edge/scripts/deploy-functions.cjs --project "$(resolve_project_id)" --region "$(resolve_functions_region)" --plan-functions --stop-if-broad
 fi
 
-pnpm run generate
-export NODE_ENV=production
 # START EDGE CMS PREVIEW CONFIG CHECK
-node "$EDGE_DEPLOY_DIR/scripts/configure-cms-preview.cjs" --check "$PROJECT_ROOT"
+NODE_ENV=production node "$EDGE_DEPLOY_DIR/scripts/configure-cms-preview.cjs" --check "$PROJECT_ROOT"
 # END EDGE CMS PREVIEW CONFIG CHECK
-deploy_selected_functions
-firebase deploy --only hosting --project "$(resolve_project_id)"
-firebase deploy --only firestore --project "$(resolve_project_id)"
-firebase deploy --only storage --project "$(resolve_project_id)"
+
+# Build, Functions, Hosting, Firestore, Storage: one commit, one lock.
+set -- --project "$(resolve_project_id)" --region "$(resolve_functions_region)" --commit "$RELEASE_COMMIT"
+if [ "$all_functions" -eq 1 ]; then set -- "$@" --all-functions; fi
+if [ "$allow_broad" -eq 1 ]; then set -- "$@" --allow-broad; fi
+exec node edge/scripts/release-hub.cjs "$@"

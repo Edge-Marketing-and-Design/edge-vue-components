@@ -9,6 +9,7 @@ const { deployFunctions, runFirebase } = require('../../scripts/deploy-functions
 const { createSourceGuard } = require('../../scripts/function-deploy-guard.cjs')
 const { classifyFailure, reportedSuccesses } = require('../../scripts/function-deploy-retry.cjs')
 const { buildInventory } = require('../../scripts/function-deploy-plan.cjs')
+const { CheckError } = require('../../scripts/function-deploy-verification.cjs')
 
 const CPU = 'Could not create or update Cloud Run service f1, Container Healthcheck failed. Quota exceeded for total allowable CPU per project per region.'
 const success = name => `\u001b[1m\u001b[32m✔  functions[${name}(us-central1)]\u001b[39m\u001b[22m Successful update operation.`
@@ -30,7 +31,7 @@ function server(count = 12) {
     lockRemovalCommand: generation => `remove-lock ${generation}`,
   }
   const deploy = list => list.forEach((name) => { versions[`us-central1/${name}`]++ })
-  const run = options => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud, inventory, log: line => logs.push(line), pause: async (ms) => { waits.push(ms) }, ...options })
+  const run = options => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud, inventory, log: line => logs.push(line), allowBroad: true, pause: async (ms) => { waits.push(ms) }, ...options })
   return { cloud, inventory, saved, events, waits, logs, deploy, run }
 }
 
@@ -92,7 +93,7 @@ test('source edited while a batch failed prevents saving its Functions', async (
 test('a revision that becomes ready, or a version that settles, late is still saved correctly', async () => {
   const s = server(1)
   let checks = 0
-  s.cloud.assertHealthy = async () => { if (++checks === 1) throw new Error('not ready') ; if (checks === 2) s.deploy(['f0']) }
+  s.cloud.assertHealthy = async () => { if (++checks === 1) throw new CheckError('settling', 'not ready') ; if (checks === 2) s.deploy(['f0']) }
   await s.run({ runBatch: async (args) => { s.deploy(names(args)) } })
   assert.equal(s.saved.state.functions['us-central1/f0'].remoteUpdateTime, 'v3')
 })
@@ -330,7 +331,7 @@ test('stopping during the first state read releases the lock', async () => {
 })
 
 // Verification of what is live, after the second deployment review.
-const { settingProblems } = require('../../scripts/function-deploy-settings.cjs')
+const { compareSettings } = require('../../scripts/function-deploy-settings.cjs')
 const service = 'projects/test-project/locations/us-central1/services/f0'
 const liveFunction = config => ({ name: 'projects/test-project/locations/us-central1/functions/f0', state: 'ACTIVE', buildConfig: { entryPoint: 'f0' }, serviceConfig: { service, revision: 'f0-2', timeoutSeconds: 60, availableMemory: '256Mi', availableCpu: '1', maxInstanceRequestConcurrency: 80, ingressSettings: 'ALLOW_ALL', ...config } })
 const declared = { platform: 'gcfv2', entryPoint: 'f0', timeoutSeconds: 60, availableMemoryMb: null, concurrency: null, minInstances: null, maxInstances: null, ingressSettings: null, vpc: null, serviceAccountEmail: null }
@@ -340,12 +341,12 @@ test('a ready revision that does not receive all requests is not healthy', async
   await check()
   await assert.rejects(check({ trafficStatuses: [{ revision: 'f0-1', percent: 100 }] }), /sends 0% of its requests/)
   await assert.rejects(check({ trafficStatuses: [{ revision: 'f0-1', percent: 10 }, { revision: 'f0-2', percent: 90 }] }), /90%/)
-  await assert.rejects(check({ trafficStatuses: undefined }), /sends 0%/)
+  await assert.rejects(check({ trafficStatuses: undefined }), error => error.kind === 'settling' && /does not report where/.test(error.message))
   await assert.rejects(check({ observedGeneration: '3' }), /still being updated/)
   await assert.rejects(check({}, liveFunction({ timeoutSeconds: 5 })), /timeout is 5 instead of 60/)
 })
 test('live settings are compared the way the CLI applies them', () => {
-  const problems = (endpoint, config, extra) => settingProblems({ ...declared, ...endpoint }, { ...liveFunction(config), ...extra })
+  const problems = (endpoint, config, extra) => compareSettings({ ...declared, ...endpoint }, { ...liveFunction(config), ...extra }).problems
   assert.deepEqual(problems(), [])
   assert.deepEqual(problems({ timeoutSeconds: undefined }, { timeoutSeconds: 540 }), [])
   assert.deepEqual(problems({ availableMemoryMb: 2048 }, { availableMemory: '2Gi' }), [])
@@ -378,7 +379,7 @@ test('a skipped Function changing during the run also fails the release', async 
 test('traffic moved without a new version is selected again next time', async () => {
   const s = server(2)
   let runs = 0
-  await assert.rejects(s.run({ runBatch: async (args) => { runs++; s.deploy(names(args)); let checks = 0; s.cloud.assertHealthy = async (item) => { if (item.name === 'f1' && ++checks > 1) throw new Error('f1 sends 0% of its requests') } } }), /sends 0%/)
+  await assert.rejects(s.run({ runBatch: async (args) => { runs++; s.deploy(names(args)); let checks = 0; s.cloud.assertHealthy = async (item) => { if (item.name === 'f1' && ++checks > 1) throw new CheckError('mismatch', 'f1 sends 0% of its requests') } } }), /sends 0%/)
   s.cloud.assertHealthy = async () => {}
   assert.deepEqual((await s.run({ planOnly: true })).selectedNames, ['f1'])
   await s.run({ runBatch: async (args) => { s.deploy(names(args)) } })

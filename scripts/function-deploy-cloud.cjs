@@ -1,7 +1,8 @@
 // Project-scoped cloud state. The constructor does no I/O; plan mode is read-only.
 const { execFileSync } = require('node:child_process')
 const { readSourceArchive } = require('./function-deploy-source.cjs')
-const { settingProblems } = require('./function-deploy-settings.cjs')
+const { compareSettings } = require('./function-deploy-settings.cjs')
+const { CheckError } = require('./function-deploy-verification.cjs')
 const { REQUEST_DELAYS, duration, sleep } = require('./function-deploy-retry.cjs')
 
 class CloudApiError extends Error {
@@ -22,10 +23,11 @@ class DeployCloud {
     this.signal = null
     this.tokenProvider = tokenProvider || (() => {
       try { return execFileSync('gcloud', ['auth', 'print-access-token', '--project', projectId], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
-      catch { throw new Error('gcloud could not provide an access token. Run "gcloud auth login", then rerun the deployment') }
+      catch { throw Object.assign(new Error('gcloud could not provide an access token. Run "gcloud auth login", then rerun the deployment'), { denied: true }) }
     })
     this.stateName = 'functions/state-v1.json'
     this.lockName = 'functions/deploy-lock.json'
+    this.releaseName = 'functions/release-v1.json'
   }
   // Drop the current token so the next request starts with a newer one.
   renewToken() { this.token = '' }
@@ -39,14 +41,17 @@ class DeployCloud {
     let ambiguous = false
     for (let attempt = 0; ;) {
       if (!this.token || Date.now() > this.tokenExpires) {
-        this.token = await this.tokenProvider()
+        // Requests that start together share one new token.
+        this.renewing ||= Promise.resolve().then(() => this.tokenProvider()).finally(() => { this.renewing = null })
+        this.token = await this.renewing
         this.tokenExpires = Date.now() + 10 * 60 * 1000
       }
       let response = null
       let failure = null
+      const used = this.token
       try {
         response = await this.fetch(url, {
-          method, headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+          method, headers: { Authorization: `Bearer ${used}`, 'Content-Type': 'application/json' },
           ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000),
         })
       } catch (error) { failure = error }
@@ -54,7 +59,8 @@ class DeployCloud {
       // the local refresh time, so a rejected token is fetched again once.
       if (response?.status === 401 && !renewed) {
         renewed = true
-        this.renewToken()
+        // Another request may have replaced it already.
+        if (this.token === used) this.renewToken()
         continue
       }
       const uncertain = !!failure || [500, 502, 503, 504].includes(response.status)
@@ -76,7 +82,8 @@ class DeployCloud {
     if (optional404 && response.status === 404) return null
     if (!response.ok) throw Object.assign(new CloudApiError(response.status, operation), { ambiguous })
     if (response.status === 204) return null
-    return response.json()
+    // The parser's own message would quote the response.
+    try { return await response.json() } catch { throw new Error(`${operation} returned an answer that could not be read`) }
   }
   objectUrl(name) { return `https://storage.googleapis.com/storage/v1/b/${this.bucket}/o/${encodeURIComponent(name)}` }
   async upload(name, value, generation) {
@@ -154,6 +161,16 @@ class DeployCloud {
       if (!error.ambiguous || ![404, 412].includes(error.status)) throw error
     }
   }
+  // An operator may have removed the lock by hand and let someone else start.
+  async assertLockHeld(generation) {
+    const metadata = await this.request(this.objectUrl(this.lockName), { optional404: true })
+    if (String(metadata?.generation) !== String(generation)) throw new Error('This deployment no longer holds the lock. Stopping before changing anything else.')
+  }
+  async readRelease() {
+    const metadata = await this.request(this.objectUrl(this.releaseName), { optional404: true })
+    return metadata ? { record: await this.request(`${this.objectUrl(this.releaseName)}?alt=media&generation=${metadata.generation}`), generation: metadata.generation } : { record: null, generation: '0' }
+  }
+  async writeRelease(record, generation) { return (await this.upload(this.releaseName, record, generation)).generation }
   lockRemovalCommand(generation) {
     return `gcloud storage rm gs://${this.bucket}/${this.lockName} --if-generation-match=${generation}`
   }
@@ -184,27 +201,35 @@ class DeployCloud {
     return { ...source, generation: String(source.generation), md5Hash: metadata.md5Hash, size: metadata.size }
   }
   async readSource(descriptor) { return readSourceArchive(this, descriptor) }
+  // Throws a CheckError saying what was seen, or that nothing could be.
   async assertHealthy(item, remote) {
-    if (!remote || remote.state !== 'ACTIVE') throw new Error(`${item.name} is not ACTIVE after deployment`)
+    if (!remote || remote.state !== 'ACTIVE') throw new CheckError('settling', `${item.name} is not ACTIVE after deployment`)
     if (item.platform !== 'gcfv2') return
-    const settings = settingProblems(item.endpoint, remote)
-    if (settings.length) throw new Error(`${item.name} is running with different settings: ${settings.join('; ')}`)
     const service = remote.serviceConfig?.service
-    if (!service?.startsWith(`projects/${this.projectId}/locations/${item.region}/services/`)) throw new Error(`No matching Cloud Run service for ${item.name}`)
-    const ready = await this.request(`https://run.googleapis.com/v2/${service}`)
-    if (ready.terminalCondition?.state !== 'CONDITION_SUCCEEDED'
+    if (!service?.startsWith(`projects/${this.projectId}/locations/${item.region}/services/`)) throw new CheckError('settling', `No matching Cloud Run service for ${item.name}`)
+    const { problems, missing } = compareSettings(item.endpoint, remote)
+    if (problems.length) throw new CheckError('mismatch', `${item.name} is running with different settings: ${problems.join('; ')}`)
+    if (missing.length) throw new CheckError('settling', `the server does not report these settings of ${item.name}: ${missing.join(', ')}`)
+    let ready
+    try { ready = await this.request(`https://run.googleapis.com/v2/${service}`) } catch (error) {
+      if (error.status === 404) throw new CheckError('mismatch', `the Cloud Run service of ${item.name} does not exist`)
+      throw error
+    }
+    if (ready?.reconciling || !ready?.terminalCondition || String(ready.observedGeneration ?? '') !== String(ready.generation ?? ''))
+      throw new CheckError('settling', `${item.name} is still being updated`)
+    if (ready.terminalCondition.state !== 'CONDITION_SUCCEEDED'
       || !ready.latestCreatedRevision || ready.latestCreatedRevision !== ready.latestReadyRevision)
-      throw new Error(`${item.name} latest Cloud Run revision is not ready; not checkpointing it`)
-    const revision = remote.serviceConfig?.revision
-    if (revision && ready.latestReadyRevision.split('/').pop() !== revision.split('/').pop())
-      throw new Error(`${item.name} is serving a revision that this version of the Function did not create`)
-    // Ready does not mean used: requests can still go to an older revision.
-    if (ready.reconciling || (ready.observedGeneration && String(ready.observedGeneration) !== String(ready.generation)))
-      throw new Error(`${item.name} is still being updated`)
+      throw new CheckError('settling', `${item.name} latest Cloud Run revision is not ready; not checkpointing it`)
     const newest = ready.latestReadyRevision.split('/').pop()
+    const revision = remote.serviceConfig.revision
+    if (revision && newest !== revision.split('/').pop())
+      throw new CheckError('mismatch', `${item.name} is serving a revision that this version of the Function did not create`)
+    // Ready does not mean used: requests can still go to an older revision.
     const traffic = (ready.trafficStatuses || []).filter(target => target.percent > 0)
-    const served = traffic.filter(target => target.revision?.split('/').pop() === newest).reduce((sum, target) => sum + target.percent, 0)
-    if (served !== 100) throw new Error(`${item.name} sends ${served}% of its requests to the new revision instead of 100%`)
+    const total = traffic.reduce((sum, target) => sum + target.percent, 0)
+    if (total !== 100 || traffic.some(target => !target.revision)) throw new CheckError('settling', `the server does not report where requests to ${item.name} go`)
+    const served = traffic.filter(target => target.revision.split('/').pop() === newest).reduce((sum, target) => sum + target.percent, 0)
+    if (served !== 100) throw new CheckError('mismatch', `${item.name} sends ${served}% of its requests to the new revision instead of 100%`)
   }
   async ensureInvoker(item, remote, log = console.log) {
     const gen2 = item.platform === 'gcfv2'

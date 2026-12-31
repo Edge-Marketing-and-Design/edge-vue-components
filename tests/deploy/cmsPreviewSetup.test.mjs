@@ -107,7 +107,7 @@ test('missing production file is created and shared updater calls setup', async 
   const updater = readFileSync(new URL('../../edge-update-all.sh', import.meta.url), 'utf8')
   assert.ok(updater.includes('node "$PROJECT_ROOT/edge/scripts/configure-cms-preview.cjs" "$PROJECT_ROOT"'))
   const deployment = readFileSync(new URL('../../deploy.sh', import.meta.url), 'utf8')
-  assert.ok(deployment.indexOf('configure-cms-preview.cjs') < deployment.lastIndexOf('deploy_selected_functions'))
+  assert.ok(deployment.indexOf('configure-cms-preview.cjs') < deployment.lastIndexOf('release-hub.cjs'))
 })
 
 

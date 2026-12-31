@@ -11,14 +11,17 @@ const projectOf = remote => String(remote?.name || '').match(/^projects\/([^/]+)
 const defaultBucket = (live) => { try { return JSON.parse(live.environmentVariables.FIREBASE_CONFIG).storageBucket } catch { return undefined } }
 const list = values => JSON.stringify([...values].sort())
 
-function settingProblems(endpoint, remote) {
-  if (!endpoint || endpoint.platform !== 'gcfv2') return []
+// `problems` were seen on the server. `missing` were not reported at all, which
+// proves nothing either way.
+function compareSettings(endpoint, remote) {
+  if (!endpoint || endpoint.platform !== 'gcfv2') return { problems: [], missing: [] }
   const live = remote?.serviceConfig || {}
-  const problems = []
+  const problems = [], missing = []
   const check = (label, option, fallback, actual) => {
     if (option === undefined) return
     const wanted = option ?? fallback
-    if (String(wanted) !== String(actual)) problems.push(`${label} is ${actual ?? 'not set'} instead of ${wanted ?? 'not set'}`)
+    if (actual === undefined || actual === null) missing.push(label)
+    else if (String(wanted) !== String(actual)) problems.push(`${label} is ${actual === '' ? 'not set' : actual} instead of ${wanted === '' || wanted === undefined ? 'not set' : wanted}`)
   }
   const memory = endpoint.availableMemoryMb ?? 256
   const cpu = typeof endpoint.cpu === 'number' ? endpoint.cpu : endpoint.cpu === 'gcf_gen1' ? undefined : endpoint.availableMemoryMb === undefined ? undefined : memoryCpu(memory)
@@ -28,7 +31,7 @@ function settingProblems(endpoint, remote) {
   if (cpu !== undefined) check('concurrency', endpoint.concurrency, cpu >= 1 ? 80 : 1, live.maxInstanceRequestConcurrency ?? 1)
   check('minimum instances', endpoint.minInstances, 0, live.minInstanceCount ?? 0)
   // Without a declared maximum, Google may show none or its own default.
-  if (endpoint.maxInstances !== null) check('maximum instances', endpoint.maxInstances, undefined, live.maxInstanceCount)
+  if (endpoint.maxInstances !== null) check('maximum instances', endpoint.maxInstances, undefined, live.maxInstanceCount ?? 'not limited')
   check('ingress', endpoint.ingressSettings, 'ALLOW_ALL', live.ingressSettings)
   if (endpoint.vpc !== undefined) check('VPC connector', endpoint.vpc?.connector ? last(endpoint.vpc.connector) : '', '', last(live.vpcConnector))
   if (typeof endpoint.serviceAccountEmail === 'string' && !endpoint.serviceAccountEmail.endsWith('@')) check('service account', endpoint.serviceAccountEmail, undefined, live.serviceAccountEmail)
@@ -36,7 +39,8 @@ function settingProblems(endpoint, remote) {
     const wanted = list(endpoint.secretEnvironmentVariables.map(secret => secret.key)), actual = list((live.secretEnvironmentVariables || []).map(secret => secret.key))
     if (wanted !== actual) problems.push(`secrets are ${actual} instead of ${wanted}`)
   }
-  if (endpoint.entryPoint && remote?.buildConfig?.entryPoint !== endpoint.entryPoint) problems.push(`entry point is ${remote?.buildConfig?.entryPoint} instead of ${endpoint.entryPoint}`)
+  if (endpoint.entryPoint && !remote?.buildConfig?.entryPoint) missing.push('entry point')
+  else if (endpoint.entryPoint && remote.buildConfig.entryPoint !== endpoint.entryPoint) problems.push(`entry point is ${remote.buildConfig.entryPoint} instead of ${endpoint.entryPoint}`)
   const trigger = endpoint.eventTrigger, actual = remote?.eventTrigger
   if (!!trigger !== !!actual) problems.push(`its event trigger is ${actual ? 'unexpected' : 'missing'}`)
   else if (trigger) {
@@ -53,7 +57,7 @@ function settingProblems(endpoint, remote) {
       if (!matches) problems.push(`event filter ${name} is not ${value}`)
     }
   }
-  return problems
+  return { problems, missing }
 }
 
-module.exports = { settingProblems }
+module.exports = { compareSettings }

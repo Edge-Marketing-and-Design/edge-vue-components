@@ -179,3 +179,34 @@ test('startup constants follow their users; anything that could act stays shared
     ['class VALUE { static a = act(1) }', 'class VALUE { static a = act(2) }'], ['class VALUE extends mixin(1) {}', 'class VALUE extends mixin(2) {}'], ['class VALUE { static { act(1) } }', 'class VALUE { static { act(2) } }'],
   ]) assert.deepEqual(changed(one, two, before), ['a-other', 'a-uses'], one)
 })
+test('strict mode reaches the code it changes and nothing else', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-strict-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(root, 'functions'))
+  const files = {
+    'package.json': '{}', 'index.js': "exports.a = require('./a'); exports.b = require('./b')",
+    'a.js': "const { help } = require('./help'); exports.one = onCall(() => help()); exports.two = onCall(() => 2)",
+    'b.js': "const { limit } = require('./pure'); const { load } = require('./esm.mjs'); exports.one = onCall(() => limit); exports.two = onCall(() => load())",
+    'help.js': 'exports.help = () => { undeclared = 1 }; exports.other = () => 3', 'pure.js': 'exports.limit = 5', 'esm.mjs': 'export const load = () => 1', 'start.js': 'startServer(); exports.x = 1',
+  }
+  const endpoints = Object.fromEntries(['a', 'b'].flatMap(group => ['one', 'two'].map(name => [`${group}-${name}`, { entryPoint: `${group}.${name}`, region: ['us-central1'], platform: 'gcfv2' }])))
+  const prints = (changes = {}) => {
+    for (const [file, content] of Object.entries({ ...files, ...changes })) fs.writeFileSync(path.join(root, 'functions', file), content)
+    return Object.fromEntries(Object.values(buildInventory(root, endpoints, {}, { formats: [9, 8] }).inventory).map(item => [item.name, item]))
+  }
+  const base = prints()
+  const changed = (changes, before = base) => { const after = prints(changes); return Object.keys(after).filter(name => after[name].fingerprint !== before[name].fingerprint).sort() }
+  const strict = file => ({ [file]: `'use strict'\n${files[file]}` })
+  assert.deepEqual(changed(strict('a.js')), ['a-one', 'a-two'])
+  assert.deepEqual(changed(strict('help.js')), ['a-one'])
+  assert.deepEqual(changed(strict('pure.js')), ['b-one'])
+  assert.deepEqual(changed({ 'help.js': `/* note */ "use strict";\n${files['help.js']}` }), ['a-one'])
+  // Always strict already, or not a directive.
+  assert.deepEqual(changed(strict('esm.mjs')), [])
+  assert.deepEqual(changed({ 'help.js': `'use other'\n${files['help.js']}` }), [])
+  assert.deepEqual(changed({ 'help.js': `${files['help.js']}\nconst text = 'use strict'` }), [])
+  // Real startup work in a strict file runs for everyone who loads it.
+  const start = { 'a.js': `require('./start'); ${files['a.js']}` }
+  const loaded = prints(start)
+  assert.deepEqual(changed({ ...start, ...strict('start.js') }, loaded), ['a-one', 'a-two', 'b-one', 'b-two'])
+})

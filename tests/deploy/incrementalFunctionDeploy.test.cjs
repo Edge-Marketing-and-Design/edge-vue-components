@@ -316,7 +316,7 @@ function fakeCloud() {
   }
 }
 const largeInventory = () => Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`us-central1/f${i}`, { name: `f${i}`, region: 'us-central1', callable: i === 0, fingerprint: `hash-${i}` }]))
-const run = ({ cloud = fakeCloud(), runBatch, ...options }) => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud, inventory: largeInventory(), log: () => {}, pause: async () => {}, ...options,
+const run = ({ cloud = fakeCloud(), runBatch, ...options }) => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud, inventory: largeInventory(), log: () => {}, pause: async () => {}, allowBroad: true, ...options,
   // Like Firebase, a successful batch gives each of its Functions a new version.
   runBatch: async (args) => { await runBatch(args); args[2].split(',').forEach(name => cloud.deploy?.(name.replace('functions:', ''))) } })
 

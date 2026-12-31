@@ -7,8 +7,9 @@ const { createRequire } = require('node:module')
 const { VERSION, buildInventory, makePlan } = require('./function-deploy-plan.cjs')
 const { DeployCloud } = require('./function-deploy-cloud.cjs')
 const { recoverBaselines } = require('./function-deploy-baseline.cjs')
-const { DifferentSourceError, createSourceProof } = require('./function-deploy-proof.cjs')
+const { createSourceProof } = require('./function-deploy-proof.cjs')
 const { createSourceGuard, snapshotInputs } = require('./function-deploy-guard.cjs')
+const { CheckError, checkKind, explainProblems, verifyRelease } = require('./function-deploy-verification.cjs')
 const { classifyFailure, duration, reportedSuccesses, retrySteps, sleep } = require('./function-deploy-retry.cjs')
 
 // Firebase CLI batches take about a minute. This floor keeps small retries well
@@ -42,9 +43,9 @@ function discoverEndpoints(root, projectId) {
 
 // Shows the CLI's output as it arrives and keeps a copy, so a failed batch can
 // be explained: which Functions deployed, and whether waiting would help.
-function runFirebase(args, root) {
+function runCaptured(command, args, { root, env = { ...process.env, NODE_ENV: 'production' }, label }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('firebase', args, { cwd: root, env: { ...process.env, NODE_ENV: 'production' }, stdio: ['inherit', 'pipe', 'pipe'] })
+    const child = spawn(command, args, { cwd: root, env, stdio: ['inherit', 'pipe', 'pipe'] })
     let output = ''
     for (const stream of ['stdout', 'stderr']) {
       child[stream].setEncoding('utf8')
@@ -57,10 +58,12 @@ function runFirebase(args, root) {
     child.once('close', (code, signal) => {
       cleanup()
       if (code === 0) resolve()
-      else reject(Object.assign(new Error(`Function batch failed (${signal || code}); it remains pending for the next deploy`), { output }))
+      else reject(Object.assign(new Error(label(signal || code)), { output }))
     })
   })
 }
+
+const runFirebase = (args, root) => runCaptured('firebase', args, { root, label: code => `Function batch failed (${code}); it remains pending for the next deploy` })
 
 function firebaseBatchArgs({ batch, inventory, remote, projectId }) {
   const args = ['deploy', '--only', batch.map(name => `functions:${name}`).join(','), '--project', projectId, '--non-interactive']
@@ -92,7 +95,10 @@ function firebaseBatchArgs({ batch, inventory, remote, projectId }) {
   return args
 }
 
-async function deployFunctions({ root, projectId, cloud, inventory, all = false, planOnly = false, runBatch = runFirebase, verifySource = () => {}, recoverBaseline = null, pause = sleep, proveSource = async () => null, commit = '', allowBroad = true, log = console.log }) {
+const lockOwner = () => `${os.hostname()}:${process.pid}:${randomUUID()}`
+
+async function deployFunctions({ root, projectId, cloud, inventory, all = false, uncertainty = [], planOnly = false, stopIfBroad = !planOnly, heldLock = null, runBatch = runFirebase, verifySource = () => {}, recoverBaseline = null, pause = sleep, proveSource = async () => null, commit = '', allowBroad = false, log = console.log }) {
+  const selectAll = all || (uncertainty.length ? 'the source cannot be traced' : false)
   const bucketExists = await cloud.ensureBucket({ create: !planOnly })
   let lock = null
   let failure = null
@@ -105,7 +111,8 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
   try {
     if (!planOnly) {
       checkStopped()
-      lock = await cloud.acquireLock(`${os.hostname()}:${process.pid}:${randomUUID()}`)
+      // A release already holds the lock for all of its stages, and releases it.
+      if (!heldLock) lock = await cloud.acquireLock(lockOwner())
       // Not during acquisition: a lock whose answer was lost must be resolved.
       cloud.signal = stopping.signal
       checkStopped()
@@ -114,11 +121,11 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
     const remote = await cloud.listFunctions()
     checkStopped()
     // Validate existing state before attempting any historical recovery.
-    makePlan({ projectId, inventory, state: saved.state, remote, all })
-    const requireSourceProof = !!recoverBaseline && !all
+    makePlan({ projectId, inventory, state: saved.state, remote, all: selectAll })
+    const requireSourceProof = !!recoverBaseline && !selectAll
     const mismatched = new Set()
     const baselines = requireSourceProof ? await recoverBaseline({ state: saved.state, remote, mismatched, log }) : {}
-    const plan = makePlan({ projectId, inventory, state: saved.state, remote, all, baselines, mismatched, requireSourceProof })
+    const plan = makePlan({ projectId, inventory, state: saved.state, remote, all: selectAll, baselines, mismatched, requireSourceProof })
     log(`Functions: ${plan.selectedNames.length} selected, ${Object.keys(inventory).length} regional endpoints inventoried; ${plan.batches.length} batch(es).`)
     if (!saved.state) log('No shared baseline: the first deployment selects all Functions.')
     const reasonCounts = {}
@@ -131,14 +138,16 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
       for (const change of plan.inputChanges?.[key] || []) log(`      ${change}`)
     }
     if (plan.baselineUpgrades.length) log(`  ${plan.baselineUpgrades.length} matching legacy checkpoint(s) can upgrade without deploying.`)
-    const broad = !all && isBroad(plan, inventory)
+    // Being unable to trace the source selects everything, but only a person's
+    // flag approves deploying it.
+    const broad = isBroad(plan, inventory)
     if (broad) for (const line of explainBroad(plan)) log(line)
-    if (broad && !allowBroad) throw new Error(broadMessage(plan, inventory))
+    if (broad && stopIfBroad && !(all || allowBroad)) throw new Error(broadMessage(plan, inventory, uncertainty))
     if (planOnly) return plan
     // Let a waiting interrupt arrive after the synchronous source analysis.
     await new Promise(resolve => setImmediate(resolve))
     checkStopped()
-    if (!all && Object.values(plan.selectionReasons).some(reasons => reasons.includes('unverified legacy deployed source')))
+    if (!selectAll && Object.values(plan.selectionReasons).some(reasons => reasons.includes('unverified legacy deployed source')))
       throw new Error('Legacy deployed source could not be verified. Resolve source-read permissions/configuration or explicitly request --all-functions; no checkpoints were promoted.')
 
     const state = saved.state ? {
@@ -175,39 +184,14 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
     // verified, or one this run skipped. Check everything before succeeding.
     async function reconcile() {
       log(`Checking all ${Object.keys(inventory).length} Functions once more...`)
-      let remaining = Object.entries(inventory), problems = new Map(), refreshed = false
-      for (let attempt = 0; remaining.length; attempt++) {
-        checkStopped()
-        problems = new Map()
-        const latest = await cloud.listFunctions()
-        const queue = [...remaining]
-        await Promise.all(Array.from({ length: 8 }, async () => {
-          while (queue.length && !stopping.signal.aborted) {
-            const [key, item] = queue.shift(), entry = state.functions[key]
-            try {
-              await cloud.assertHealthy(item, latest[key])
-              if (latest[key].updateTime === entry?.remoteUpdateTime) continue
-              // Newer than our checkpoint. It is still ours only if this run
-              // deployed it and the server holds the same source.
-              if (!shipped.has(key)) throw Object.assign(new Error('another deployment changed it during this run'), { final: true })
-              const source = await proveSource(item, latest[key])
-              if (!source) throw Object.assign(new Error('another deployment replaced it during this run'), { final: true })
-              state.functions[key] = { ...entry, remoteUpdateTime: latest[key].updateTime, source, revision: latest[key].serviceConfig?.revision }
-              refreshed = true
-            } catch (error) { problems.set(key, error) }
-          }
-        }))
-        checkStopped()
-        remaining = remaining.filter(([key]) => problems.has(key))
-        const retry = remaining.some(([key]) => !problems.get(key).final && !(problems.get(key) instanceof DifferentSourceError))
-        if (!retry || attempt >= 3) break
-        await wait(SETTLE_DELAYS[attempt])
-      }
-      // A changed version is selected next time by itself. Traffic or settings
-      // can change without one, so ask for those explicitly.
-      for (const [key] of remaining) state.functions[key] = { ...state.functions[key], redeployRequested: true }
-      if (remaining.length || refreshed) generation = await cloud.writeState(state, generation)
-      if (remaining.length) throw new Error(`The release is not complete. ${remaining.length} Function(s) no longer match it and stay pending: ${remaining.map(([key]) => `${key} (${problems.get(key).message})`).join('; ')}. Rerun to deploy only these.`)
+      const { problems, confirmed, refreshed } = await verifyRelease({ cloud, inventory, state, shipped, proveSource, wait, delays: SETTLE_DELAYS, checkStopped })
+      for (const [key, fields] of refreshed) state.functions[key] = { ...state.functions[key], ...fields }
+      // A changed version is selected next time by itself. Wrong traffic or
+      // settings keep the same version, so ask for those explicitly. Never ask
+      // for one that merely could not be checked.
+      for (const key of confirmed) state.functions[key] = { ...state.functions[key], redeployRequested: true }
+      if (refreshed.size || confirmed.length) generation = await cloud.writeState(state, generation)
+      if (problems.size) throw new Error(explainProblems(problems, confirmed))
     }
 
     // Google can report a Function deployed moments before its new revision is
@@ -216,25 +200,31 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
     async function settle(entries) {
       const accepted = [], rejected = []
       let remaining = entries
+      let denied = null
       for (let attempt = 0; remaining.length; attempt++) {
         const problems = new Map(), candidates = []
+        const failed = (key, item, error) => {
+          const kind = checkKind(error)
+          if (kind === 'denied') denied = error
+          // Requests have their own retries; repeating them here multiplies them.
+          if (['different', 'denied', 'unavailable'].includes(kind)) rejected.push([key, item, error.message])
+          else problems.set(key, error.message)
+        }
         const first = await cloud.listFunctions()
         for (const [key, item] of remaining) {
+          if (denied) { rejected.push([key, item, `not checked: ${denied.message}`]); continue }
           try {
-            if (!first[key]?.updateTime || first[key].updateTime === known[key]?.updateTime) throw new Error('its version on the server did not change')
+            if (!first[key]?.updateTime || first[key].updateTime === known[key]?.updateTime) throw new CheckError('settling', 'its version on the server did not change')
             await cloud.assertHealthy(item, first[key])
             candidates.push([key, item])
-          } catch (error) { problems.set(key, error.message) }
+          } catch (error) { checkStopped(); failed(key, item, error) }
         }
         if (candidates.length) {
           await wait(SETTLE_DELAYS[0])
           const latest = await cloud.listFunctions()
           for (const [key, item] of candidates) {
             if (latest[key]?.updateTime !== first[key].updateTime) { problems.set(key, 'it is still changing on the server'); continue }
-            try { accepted.push([key, item, latest[key], await proveSource(item, latest[key])]) } catch (error) {
-              if (error instanceof DifferentSourceError) rejected.push([key, item, error.message])
-              else problems.set(key, error.message)
-            }
+            try { accepted.push([key, item, latest[key], await proveSource(item, latest[key])]) } catch (error) { checkStopped(); failed(key, item, error) }
           }
         }
         checkStopped()
@@ -280,6 +270,7 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
       if (early > 0) await wait(early)
       checkStopped()
       cloud.renewToken?.()
+      if (heldLock || lock) await cloud.assertLockHeld?.(heldLock || lock)
       await verifySource()
       // Versions just before this deployment, to recognize the ones it creates.
       known = await cloud.listFunctions()
@@ -383,7 +374,7 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
 // Selecting most of a large Hub takes a long time and is often unintended.
 const isBroad = (plan, inventory) => new Set(Object.values(inventory).map(item => item.name)).size > 20
   && plan.selectedNames.length > new Set(Object.values(inventory).map(item => item.name)).size / 2
-const broadMessage = (plan, inventory) => `This would deploy ${plan.selectedNames.length} of ${new Set(Object.values(inventory).map(item => item.name)).size} Functions. If the reasons above are expected, rerun with --allow-broad`
+const broadMessage = (plan, inventory, uncertainty = []) => `${uncertainty.length ? `The source cannot be traced (${uncertainty.join('; ')}), so every Function is selected. ` : ''}` + `This would deploy ${plan.selectedNames.length} of ${new Set(Object.values(inventory).map(item => item.name)).size} Functions. If the reasons above are expected, rerun with --allow-broad`
 function explainBroad(plan) {
   const counts = {}
   const count = (reason) => { counts[reason] = (counts[reason] || 0) + 1 }
@@ -393,10 +384,6 @@ function explainBroad(plan) {
   }
   return ['Most Functions are selected. The widest reasons:',
     ...Object.entries(counts).sort(([, a], [, b]) => b - a).slice(0, 10).map(([reason, total]) => `  ${total} Functions: ${reason}`)]
-}
-
-function currentCommit(root) {
-  try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
 }
 
 // Code the tracer cannot follow widens every Function that loads it. Name the
@@ -420,33 +407,8 @@ function checkFirebaseSignIn(projectId, root, execute = execFileSync) {
   }
 }
 
-async function main(argv) {
-  let projectId = ''
-  let region = 'us-central1'
-  let all = false
-  let planOnly = false
-  let checkLock = false
-  let allowBroad = false
-  let stopIfBroad = false
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index]
-    if (arg === '--project') projectId = argv[++index]
-    else if (arg === '--region') region = argv[++index]
-    else if (arg === '--all-functions') all = true
-    else if (arg === '--plan-functions') planOnly = true
-    else if (arg === '--allow-broad') allowBroad = true
-    else if (arg === '--stop-if-broad') stopIfBroad = true
-    else if (arg === '--check-lock') checkLock = true
-    else throw new Error(`Unknown Functions deployment argument: ${arg}`)
-  }
-  const root = path.resolve(__dirname, '../..')
-  const cloud = new DeployCloud({ projectId, location: region, bucket: process.env.DEPLOY_STATE_BUCKET })
-  if (checkLock) {
-    await cloud.assertNoDeploymentLock()
-    checkFirebaseSignIn(projectId, root)
-    return
-  }
-  const commit = currentCommit(root)
+// Plans, and unless `planOnly` deploys, the Functions of the Hub at `root`.
+async function runFunctionsStage({ root, projectId, cloud, commit = '', all = false, allowBroad = false, planOnly = false, stopIfBroad = !planOnly, heldLock = null }) {
   const before = snapshotInputs(root)
   const endpoints = discoverEndpoints(root, projectId)
   const environment = { ...process.env, NODE_ENV: 'production' }
@@ -458,8 +420,33 @@ async function main(argv) {
     trace: planned => buildInventory(root, endpoints, environment, { formats: planned ? [VERSION] : [...versions] }) })
   if (result.conservativeReasons.length) console.log(`Selecting ALL Functions, because the source cannot be traced: ${result.conservativeReasons.join('; ')}`)
   for (const line of broadFallbacks(result.inventory)) console.log(line)
-  await deployFunctions({ root, projectId, cloud, inventory: result.inventory, commit, allowBroad: allowBroad || (planOnly && !stopIfBroad), proveSource: createSourceProof({ root, cloud }), all: all || result.conservativeReasons.length > 0, planOnly, verifySource,
+  return deployFunctions({ root, projectId, cloud, inventory: result.inventory, commit, all, uncertainty: result.conservativeReasons, allowBroad, planOnly, stopIfBroad, heldLock,
+    proveSource: createSourceProof({ root, cloud }), verifySource,
     recoverBaseline: options => recoverBaselines({ root, endpoints, environment, inventory: result.inventory, externalInputs: result.externalInputs, cloud, ...options }) })
+}
+
+async function main(argv) {
+  let projectId = ''
+  let region = 'us-central1'
+  const flags = new Set()
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]
+    if (arg === '--project') projectId = argv[++index]
+    else if (arg === '--region') region = argv[++index]
+    else if (['--all-functions', '--allow-broad', '--plan-functions', '--stop-if-broad', '--check-lock'].includes(arg)) flags.add(arg)
+    else throw new Error(`Unknown Functions deployment argument: ${arg}`)
+  }
+  const root = path.resolve(__dirname, '../..')
+  const cloud = new DeployCloud({ projectId, location: region, bucket: process.env.DEPLOY_STATE_BUCKET })
+  if (flags.has('--check-lock')) {
+    await cloud.assertNoDeploymentLock()
+    checkFirebaseSignIn(projectId, root)
+    return
+  }
+  // Functions ship only as a stage of a release, which pins the commit and holds
+  // one lock from the build to the last stage.
+  if (!flags.has('--plan-functions')) throw new Error('Functions are deployed as part of a release. Run "sh edge/deploy.sh" from the project folder')
+  await runFunctionsStage({ root, projectId, cloud, all: flags.has('--all-functions'), allowBroad: flags.has('--allow-broad'), planOnly: true, stopIfBroad: flags.has('--stop-if-broad') })
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
@@ -467,4 +454,4 @@ if (require.main === module) main(process.argv.slice(2)).catch(error => {
   console.error(`Functions deployment aborted: ${error.message}`)
   process.exitCode = 1
 })
-module.exports = { broadFallbacks, checkFirebaseSignIn, discoverEndpoints, deployFunctions, runFirebase, firebaseBatchArgs }
+module.exports = { STOP_SIGNALS, lockOwner, runCaptured, runFunctionsStage, broadFallbacks, checkFirebaseSignIn, discoverEndpoints, deployFunctions, runFirebase, firebaseBatchArgs }

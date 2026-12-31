@@ -296,7 +296,7 @@ function makePlan({ projectId, inventory, state, remote, all = false, baselines 
     const expected = recovered ? item.fingerprint : fingerprintAtVersion(item, previousVersion)
     const checkpoint = recovered ? candidate.fingerprint : previous?.fingerprint
     const reasons = [
-      all && 'forced deployment',
+      all && (typeof all === 'string' ? all : 'forced deployment'),
       previous?.redeployRequested && 'explicit redeployment requested',
       !previous && 'no successful checkpoint',
       legacy && requireSourceProof && !recovered && remote[key]?.state === 'ACTIVE'

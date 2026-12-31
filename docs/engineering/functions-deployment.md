@@ -52,7 +52,9 @@ sh edge/deploy.sh --all-functions     # Force all Functions, then normal other s
 ```
 
 If a plan selects more than half of a Hub with over 20 Functions, the deployment
-stops before the build and lists the widest reasons. Read them. If they are
+stops before the build and lists the widest reasons. The same rule applies again
+once the lock is held, before anything is written. Source that cannot be traced
+selects everything and needs the same approval. Read them. If they are
 expected, rerun with `--allow-broad`; otherwise fix the cause. `--all-functions`
 already states that intent.
 
@@ -195,6 +197,27 @@ non-ACTIVE or externally updated remote Functions are selected too. Bump the
 planner `VERSION` deliberately when its fingerprint semantics change; reconcile
 the versioned state explicitly rather than silently accepting an old schema.
 
+### One release, started by a person
+
+`sh edge/deploy.sh` is the only way to release. Merging or pushing starts nothing.
+After the read-only checks, `edge/scripts/release-hub.cjs` runs five stages: build,
+Functions, Hosting, Firestore and Storage.
+
+- **One commit:** the release is tied to the full commit that was checked out, which
+  must be clean and equal to `origin/main`. If the checkout moves, a tracked file
+  changes, or the built site is replaced, the release stops before the next stage.
+  Commits merged meanwhile are mentioned at the end and wait for another release.
+- **One lock:** the same lock as before now covers every stage, and is checked
+  before each stage and Functions batch.
+- **One record:** `functions/release-v1.json` in the state bucket holds the project,
+  commit, attempt, operator machine, each stage's status and times, and the last
+  complete release. A failed or interrupted stage leaves the release incomplete.
+- **Finishing it:** rerun the same command. Verified Functions are not deployed
+  again; the build and the other stages repeat, which is safe. If the process was
+  killed outright, the record still says `running` and the lock must be removed by
+  hand first, as described below.
+- **Separate Functions deployments** are refused; use `--plan-functions` to preview.
+
 ### Long deployments, usage limits and interruptions
 
 A full deployment is expected to pause and recover without help. Leave it running;
@@ -225,10 +248,16 @@ its log says what it is waiting for.
   deployment replaced it, or its version never changed, it stays pending and the
   run says why. The other Functions in the batch are still saved. Each checkpoint
   records the source archive, revision and commit.
-- **Final check:** after the last batch, every Function in the Hub is checked again,
-  including the ones this run skipped. If another deployment changed one, or its
-  traffic or settings no longer match, the run fails before Hosting, names it and
-  leaves only it pending. Verified work stays saved.
+- **Final check:** after the last batch, every Function in the Hub is checked
+  again, including the ones this run skipped, until one complete inventory agrees
+  with everything verified. If a version changes while the checks run, that
+  Function is checked again, for up to six rounds.
+- **Wrong or unknown:** wrong traffic, settings or revision counts only when seen
+  twice in a row; the release then fails and only that Function is requested
+  again. A replaced or missing Function is selected by the next plan anyway. A
+  check that could not be made (refused access, an outage, an unreadable or
+  unfinished answer) also fails the release, but changes no checkpoint and
+  requests nothing: restore access and rerun. Refused access stops further reads.
 - **Sign-in:** gcloud and the Firebase CLI sign in separately. Both are checked
   before the build. A new gcloud token is requested before each batch, and a
   rejected one is replaced once. If either is signed out, the run stops and names

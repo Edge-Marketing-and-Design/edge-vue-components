@@ -24,6 +24,9 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
     const info = { file, ast, source: fs.readFileSync(file, 'utf8'), exports: new Map(), spreads: [], bindings: new Map(), references: new Map(), init: [], imports: new Set(), execution: [], ambiguous: false }
     modules.set(file, info)
     if (!ast) return info
+    // Strict mode changes how every function body in a script runs. ES modules
+    // are always strict, so there it can never change.
+    info.strict = scopedValues && ast.sourceType !== 'module' && ast.body.some(statement => statement.directive === 'use strict')
     const top = new Set()
     for (const statement of ast.body) {
       const node = statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration' ? statement.declaration : statement
@@ -326,7 +329,7 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
     const pieces = new Map(), seen = new Set(), initialized = new Set(), initializationWork = new Set(), fallbacks = new Set(), environments = new Set(['NODE_ENV', 'FIREBASE_STORE_REGION', 'FIREBASE_STORAGE_BUCKET_REGION']), externals = new Set()
     const relative = file => path.relative(root, file)
     function piece(file, label, value) {
-      pieces.set(`${relative(file)}:${label}`, [relative(file), label, hashFiles([file])[0]?.[1], digest(value)])
+      pieces.set(`${relative(file)}:${label}`, [relative(file), label, hashFiles([file])[0]?.[1], digest(inspect(file).strict ? `strict mode\n${value}` : value)])
     }
     function fallback(file, reason) {
       fallbacks.add(`${relative(file)}: ${reason}`)

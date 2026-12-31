@@ -134,7 +134,8 @@ function createValueProver({ inspect, resolve }) {
     if (node.type === 'CallExpression') return call(node, info, params)
     return null
   }
-  // Statements that declare without running anything: a directive, or a class
+  // Statements that declare without running anything: a directive (strict mode is
+  // recorded with the code it affects), or a class
   // that extends nothing or a built-in error and has no static parts.
   function declarationOnly(statement, info) {
     if (statement.type === 'ExpressionStatement' && typeof statement.directive === 'string') return true
