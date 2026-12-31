@@ -117,6 +117,10 @@ class DeployCloud {
     const state = await this.request(`${this.objectUrl(this.stateName)}?alt=media&generation=${metadata.generation}`)
     return { state, generation: metadata.generation }
   }
+  // Keeps the last state an older runner could read. Written once per version.
+  async backupState(state, version) {
+    try { await this.upload(`functions/state-v1.before-v${version}.json`, state, '0') } catch (error) { if (error.status !== 412) throw error }
+  }
   async writeState(state, generation) {
     const result = await this.upload(this.stateName, state, generation)
     return result.generation
@@ -187,7 +191,10 @@ class DeployCloud {
     const ready = await this.request(`https://run.googleapis.com/v2/${service}`)
     if (ready.terminalCondition?.state !== 'CONDITION_SUCCEEDED'
       || !ready.latestCreatedRevision || ready.latestCreatedRevision !== ready.latestReadyRevision)
-      throw new Error(`${item.name} latest Cloud Run revision is not ready; not checkpointing this batch`)
+      throw new Error(`${item.name} latest Cloud Run revision is not ready; not checkpointing it`)
+    const revision = remote.serviceConfig?.revision
+    if (revision && ready.latestReadyRevision.split('/').pop() !== revision.split('/').pop())
+      throw new Error(`${item.name} is serving a revision that this version of the Function did not create`)
   }
   async ensureInvoker(item, remote, log = console.log) {
     const gen2 = item.platform === 'gcfv2'

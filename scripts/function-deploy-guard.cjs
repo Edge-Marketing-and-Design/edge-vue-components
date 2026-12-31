@@ -44,7 +44,7 @@ function createSourceGuard({ root, trace, before = snapshotInputs(root) }) {
   const verifySource = () => {
     const current = snapshotInputs(root, planned.externalInputs)
     if (current === accepted) return
-    if (productionInputs(trace().inventory) !== productionInputs(planned.inventory))
+    if (productionInputs(trace(planned).inventory) !== productionInputs(planned.inventory))
       throw new Error('Function inputs changed while deploying; no checkpoint for the current batch. Commit/push changes and rerun.')
     // Compare again next time if files changed during this trace.
     accepted = current

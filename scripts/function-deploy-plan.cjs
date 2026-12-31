@@ -175,7 +175,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     environment,
   }
   const fullFiles = allFiles.filter(file => !/(?:^|\/)(?:tests?|__tests__)(?:\/|$)/.test(path.relative(sourceDir, file)))
-  const trace = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true, spreadExports: true })
+  const trace = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true, spreadExports: true, scopedRequires: true })
   const traceV8 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true })
   const traceV7 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true })
   const traceV5 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets })
@@ -188,6 +188,16 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     && !/\.(?:js|cjs|mjs)\.(?:backup|bak)$/.test(file))
     || /^(?:package(?:-lock)?\.json|\.env(?:\..*)?)$/.test(path.basename(file))), ...configFiles])
   const configuration = v5Configuration.filter(([file]) => !/^functions\/(?:package(?:-lock)?\.json|\.env(?:\..*)?)$/.test(file))
+  // Only the Functions section of firebase.json, and the project aliases that
+  // choose an .env file, reach a Function. Hosting, rules and emulator settings
+  // do not. An unreadable file is compared whole.
+  const functionsConfiguration = configFiles.map((file) => {
+    const name = path.relative(root, file), content = fs.readFileSync(file, 'utf8')
+    let used = content
+    try { used = stable(JSON.parse(content)[name === 'firebase.json' ? 'functions' : 'projects'] ?? null) } catch { /* Compare it whole. */ }
+    return [name, 0o644, digest(used)]
+  })
+  const configurationV9 = [...configuration.filter(([file]) => !['firebase.json', '.firebaserc'].includes(file)), ...functionsConfiguration]
   // Only exempt Hub-configured retired keys when no production source refers to them.
   const ignoredEnvironmentKeys = retiredEnvironmentKeys.filter(name => {
     let referenced = false
@@ -197,7 +207,8 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     })
     return !referenced
   })
-  const runtimeInputs = formats.includes(VERSION) || formats.includes(8) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys }) : null
+  const runtimeInputs = formats.includes(VERSION) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys, scopedScripts: true }) : null
+  const runtimeInputsV8 = formats.includes(8) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys }) : null
   const runtimeInputsV7 = formats.includes(7) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys }) : null
   const runtimeInputsV6 = formats.includes(6) ? createRuntimeInputs({ sourceDir, allFiles }) : null
   const legacyUncertain = uncertain.size > 0 || dynamicEnvironment
@@ -217,11 +228,11 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     const graphV4 = formats.includes(4) ? traceV4(entry, endpoint.entryPoint) : null
     const graphV3 = formats.includes(3) ? traceV3(entry, endpoint.entryPoint) : null
     const inputSummary = graph ? runtimeInputs(graph, uncertain.size > 0) : undefined
-    const inputSummaryV8 = graphV8 ? runtimeInputs(graphV8, legacyUncertain) : undefined
+    const inputSummaryV8 = graphV8 ? runtimeInputsV8(graphV8, legacyUncertain) : undefined
     const inputSummaryV7 = runtimeInputsV7 ? runtimeInputsV7(graphV7, legacyUncertain) : undefined
     const inputSummaryV6 = runtimeInputsV6 ? runtimeInputsV6(graphV7, legacyUncertain) : undefined
     for (const [summary, sourceGraph, wholeSource] of [[inputSummary, graph, uncertain.size > 0], [inputSummaryV8, graphV8, legacyUncertain], [inputSummaryV7, graphV7, legacyUncertain], [inputSummaryV6, graphV7, legacyUncertain]].filter(([summary]) => summary)) {
-      for (const [file, mode, hash] of configuration) summary.configuration[file] = digest(stable([mode, hash]))
+      for (const [file, mode, hash] of summary === inputSummary ? configurationV9 : configuration) summary.configuration[file] = digest(stable([mode, hash]))
       const sources = new Map()
       for (const piece of wholeSource ? hashFiles(fullFiles) : sourceGraph.pieces) {
         if (!sources.has(piece[0])) sources.set(piece[0], [])
@@ -229,7 +240,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
       }
       summary.sources = Object.fromEntries([...sources].map(([file, pieces]) => [file, digest(stable(pieces))]))
     }
-    const common = { version: VERSION, configuration, inputs: inputSummary }
+    const common = { version: VERSION, configuration: configurationV9, inputs: inputSummary }
     const handlerFiles = uncertain.size ? hashFiles(fullFiles) : graph?.pieces
     for (const region of regions) {
       inventory[`${region}/${name}`] = {
@@ -247,7 +258,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
         moduleFingerprint: digest(stable({ common: moduleCommon, files, endpoint })),
         legacyFingerprint: digest(stable({ common: legacyCommon, files: legacyFiles, endpoint })),
         dependencyFallbacks: graph?.fallbacks || [],
-        ...(explain ? { dependencyInputs: graph?.pieces, configuration, environment: graph?.environment } : {}),
+        ...(explain ? { dependencyInputs: graph?.pieces, configuration: configurationV9, environment: graph?.environment } : {}),
       }
     }
   }

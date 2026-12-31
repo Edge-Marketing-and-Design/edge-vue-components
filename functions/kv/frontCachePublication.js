@@ -132,7 +132,14 @@ async function fanoutPublication(db, publication, env = process.env) {
     .set({ fanout: true }, { merge: true })
 }
 
-async function replayPublicMirror({ db, key, documentPath, eventId, loadHandlers = () => require('../cms') }) {
+// Name the handlers used, so an edit to any other CMS handler does not select
+// every Function that can replay a mirror.
+function loadMirrorHandlers() {
+  const { onPostWritten, onPublishedPageWritten, onThemeWritten } = require('../cms')
+  return { onPostWritten, onPublishedPageWritten, onThemeWritten }
+}
+
+async function replayPublicMirror({ db, key, documentPath, eventId, loadHandlers = loadMirrorHandlers }) {
   const path = String(documentPath || '')
   let target
   const page = path.match(/^organizations\/([\w-]+)\/sites\/([\w-]+)\/(published|published_posts)\/([\w-]+)$/)

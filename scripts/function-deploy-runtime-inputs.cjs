@@ -10,7 +10,25 @@ const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]))
 const packageName = specifier => specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
 const sorted = value => Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
 
-function createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys = [] }) {
+// npm and Google's builder run only these scripts while installing and building.
+// Others, such as test commands, cannot affect a deployed Function. A script
+// that one of these mentions by name counts too, as do local files they name.
+const BUILD_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'prepare', 'postprepare', 'prebuild', 'build', 'postbuild', 'gcp-build']
+function buildScripts(sourceDir, scripts = {}) {
+  const used = new Set(BUILD_SCRIPTS.filter(name => scripts[name] !== undefined))
+  const words = name => String(scripts[name]).split(/[\s"'`;&|()=]+/).filter(Boolean)
+  for (const name of used) for (const word of words(name))
+    for (const related of [word, `pre${word}`, `post${word}`]) if (Object.hasOwn(scripts, related)) used.add(related)
+  const files = {}
+  for (const name of used) for (const word of words(name)) {
+    const file = path.resolve(sourceDir, word)
+    if (file.startsWith(sourceDir + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile())
+      files[path.relative(sourceDir, file)] = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  }
+  return { scripts: Object.fromEntries([...used].map(name => [name, scripts[name]])), files }
+}
+
+function createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys = [], scopedScripts = false }) {
   const ignored = new Set(ignoredEnvironmentKeys)
   const readJson = file => JSON.parse(fs.readFileSync(path.join(sourceDir, file), 'utf8'))
   const manifest = readJson('package.json')
@@ -18,6 +36,7 @@ function createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys = [] 
   try { lock = readJson('package-lock.json') } catch { /* Missing/invalid locks remain conservative below. */ }
   const sections = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies', 'peerDependenciesMeta']
   const sharedManifest = Object.fromEntries(Object.entries(manifest).filter(([key]) => !sections.includes(key)))
+  if (scopedScripts) sharedManifest.scripts = buildScripts(sourceDir, manifest.scripts)
   const envFiles = allFiles.filter(file => path.dirname(file) === sourceDir && /^\.env(?:\..+)?$/.test(path.basename(file)) && !['.env.dev', '.env.local'].includes(path.basename(file)))
     .map(file => [path.relative(sourceDir, file), parseEnv(fs.readFileSync(file, 'utf8'))])
   const memo = new Map()

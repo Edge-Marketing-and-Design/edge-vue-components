@@ -7,6 +7,7 @@ const { createRequire } = require('node:module')
 const { VERSION, buildInventory, makePlan } = require('./function-deploy-plan.cjs')
 const { DeployCloud } = require('./function-deploy-cloud.cjs')
 const { recoverBaselines } = require('./function-deploy-baseline.cjs')
+const { DifferentSourceError, createSourceProof } = require('./function-deploy-proof.cjs')
 const { createSourceGuard, snapshotInputs } = require('./function-deploy-guard.cjs')
 const { classifyFailure, duration, reportedSuccesses, retrySteps, sleep } = require('./function-deploy-retry.cjs')
 
@@ -91,16 +92,26 @@ function firebaseBatchArgs({ batch, inventory, remote, projectId }) {
   return args
 }
 
-async function deployFunctions({ root, projectId, cloud, inventory, all = false, planOnly = false, runBatch = runFirebase, verifySource = () => {}, recoverBaseline = null, pause = sleep, log = console.log }) {
+async function deployFunctions({ root, projectId, cloud, inventory, all = false, planOnly = false, runBatch = runFirebase, verifySource = () => {}, recoverBaseline = null, pause = sleep, proveSource = async () => null, commit = '', log = console.log }) {
   const bucketExists = await cloud.ensureBucket({ create: !planOnly })
   let lock = null
   let failure = null
   const stopping = new AbortController()
   const stop = () => stopping.abort()
-  if (!planOnly) lock = await cloud.acquireLock(`${os.hostname()}:${process.pid}:${randomUUID()}`)
+  const checkStopped = () => { if (stopping.signal.aborted) throw new Error('Deployment interrupted') }
+  // From before the lock exists until it is released, an interrupt ends the
+  // current step and still releases the lock.
+  if (!planOnly) STOP_SIGNALS.forEach(signal => process.on(signal, stop))
   try {
+    if (!planOnly) {
+      lock = await cloud.acquireLock(`${os.hostname()}:${process.pid}:${randomUUID()}`)
+      // Not during acquisition: a lock whose answer was lost must be resolved.
+      cloud.signal = stopping.signal
+      checkStopped()
+    }
     const saved = bucketExists ? await cloud.readState() : { state: null, generation: '0' }
     const remote = await cloud.listFunctions()
+    checkStopped()
     // Validate existing state before attempting any historical recovery.
     makePlan({ projectId, inventory, state: saved.state, remote, all })
     const requireSourceProof = !!recoverBaseline && !all
@@ -120,6 +131,9 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
     }
     if (plan.baselineUpgrades.length) log(`  ${plan.baselineUpgrades.length} matching legacy checkpoint(s) can upgrade without deploying.`)
     if (planOnly) return plan
+    // Let a waiting interrupt arrive after the synchronous source analysis.
+    await new Promise(resolve => setImmediate(resolve))
+    checkStopped()
     if (!all && Object.values(plan.selectionReasons).some(reasons => reasons.includes('unverified legacy deployed source')))
       throw new Error('Legacy deployed source could not be verified. Resolve source-read permissions/configuration or explicitly request --all-functions; no checkpoints were promoted.')
 
@@ -144,54 +158,76 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
       for (const key of plan.baselineUpgrades) {
         state.functions[key] = { ...state.functions[key], fingerprint: inventory[key].fingerprint, fingerprintVersion: VERSION, inputSummary: inventory[key].inputSummary }
       }
+      checkStopped()
+      if (saved.state.version !== VERSION) await cloud.backupState?.(saved.state, VERSION)
       generation = await cloud.writeState(state, generation)
     }
     let known = remote
     let lastStart = 0
     const wait = milliseconds => pause(milliseconds, stopping.signal)
-    const checkStopped = () => { if (stopping.signal.aborted) throw new Error('Deployment interrupted') }
-    // From here an interrupt ends the current step and still releases the lock.
-    STOP_SIGNALS.forEach(signal => process.on(signal, stop))
-    cloud.signal = stopping.signal
 
     // Google can report a Function deployed moments before its new revision is
-    // ready. Accept it once it is healthy and its version has stopped changing.
+    // ready. Accept it once its version is new and settled, it is healthy, and
+    // its source is ours. Anything else is rejected with the reason.
     async function settle(entries) {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const updated = await cloud.listFunctions()
-          for (const [key, item] of entries) {
-            await cloud.assertHealthy(item, updated[key])
-            if (!updated[key]?.updateTime) throw new Error(`Missing deployed version for ${item.name}`)
-          }
+      const accepted = [], rejected = []
+      let remaining = entries
+      for (let attempt = 0; remaining.length; attempt++) {
+        const problems = new Map(), candidates = []
+        const first = await cloud.listFunctions()
+        for (const [key, item] of remaining) {
+          try {
+            if (!first[key]?.updateTime || first[key].updateTime === known[key]?.updateTime) throw new Error('its version on the server did not change')
+            await cloud.assertHealthy(item, first[key])
+            candidates.push([key, item])
+          } catch (error) { problems.set(key, error.message) }
+        }
+        if (candidates.length) {
           await wait(SETTLE_DELAYS[0])
           const latest = await cloud.listFunctions()
-          if (entries.every(([key]) => latest[key]?.updateTime === updated[key].updateTime)) return latest
-          throw new Error('Deployed Functions are still changing')
-        } catch (error) {
-          checkStopped()
-          if (attempt >= SETTLE_DELAYS.length) throw error
-          await wait(SETTLE_DELAYS[attempt])
-        }
-      }
-    }
-    async function checkpoint(entries) {
-      if (!entries.length) return
-      const updated = await settle(entries)
-      for (const [key, item] of entries) {
-        for (let attempt = 0; item.callable; attempt++) {
-          try { await cloud.ensureInvoker(item, updated[key], log); break } catch (error) {
-            checkStopped()
-            if (attempt >= 2) throw error
-            await wait(SETTLE_DELAYS[attempt + 1])
+          for (const [key, item] of candidates) {
+            if (latest[key]?.updateTime !== first[key].updateTime) { problems.set(key, 'it is still changing on the server'); continue }
+            try { accepted.push([key, item, latest[key], await proveSource(item, latest[key])]) } catch (error) {
+              if (error instanceof DifferentSourceError) rejected.push([key, item, error.message])
+              else problems.set(key, error.message)
+            }
           }
         }
+        checkStopped()
+        remaining = remaining.filter(([key]) => problems.has(key))
+        if (attempt >= SETTLE_DELAYS.length) {
+          rejected.push(...remaining.map(([key, item]) => [key, item, problems.get(key)]))
+          break
+        }
+        if (remaining.length) await wait(SETTLE_DELAYS[attempt])
       }
-      for (const [key, item] of entries) {
-        state.functions[key] = { fingerprint: item.fingerprint, fingerprintVersion: VERSION, inputSummary: item.inputSummary, remoteUpdateTime: updated[key].updateTime, deployedAt: new Date().toISOString() }
+      return { accepted, rejected }
+    }
+    // Saves every Function that can be proven, and returns the others.
+    async function checkpoint(entries) {
+      const { accepted, rejected } = await settle(entries)
+      const saved = []
+      for (const [key, item, deployed, source] of accepted) {
+        try {
+          for (let attempt = 0; item.callable; attempt++) {
+            try { await cloud.ensureInvoker(item, deployed, log); break } catch (error) {
+              checkStopped()
+              if (attempt >= 2) throw error
+              await wait(SETTLE_DELAYS[attempt + 1])
+            }
+          }
+          saved.push([key, item, deployed, source])
+        } catch (error) {
+          checkStopped()
+          rejected.push([key, item, error.message])
+        }
       }
-      generation = await cloud.writeState(state, generation)
-      known = updated
+      for (const [key, item, deployed, source] of saved) {
+        state.functions[key] = { fingerprint: item.fingerprint, fingerprintVersion: VERSION, inputSummary: item.inputSummary, remoteUpdateTime: deployed.updateTime, deployedAt: new Date().toISOString(),
+          ...(source ? { source } : {}), ...(deployed.serviceConfig?.revision ? { revision: deployed.serviceConfig.revision } : {}), ...(commit ? { commit } : {}) }
+      }
+      if (saved.length) generation = await cloud.writeState(state, generation)
+      return { saved: new Set(saved.map(([key]) => key)), rejected }
     }
     // Deploys these names. Returns null, or the names still pending and why.
     async function deployNames(names, label) {
@@ -200,6 +236,8 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
       checkStopped()
       cloud.renewToken?.()
       await verifySource()
+      // Versions just before this deployment, to recognize the ones it creates.
+      known = await cloud.listFunctions()
       const args = firebaseBatchArgs({ batch: names, inventory, remote: known, projectId })
       if (args.includes('--force')) log('Accepting the retry policies configured in the selected Functions; deletion and trigger/generation migration guards passed.')
       const entries = Object.entries(inventory).filter(([, item]) => names.includes(item.name))
@@ -210,22 +248,21 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
       checkStopped()
       if (!error) {
         await verifySource()
-        await checkpoint(entries)
+        const { rejected } = await checkpoint(entries)
+        if (rejected.length) throw new Error(`Firebase reported success, but these Functions could not be verified and stay pending: ${rejected.map(([key, , reason]) => `${key} (${reason})`).join('; ')}`)
         return null
       }
       // Part of a failed batch may have deployed. Checkpoint a Function only if
-      // the CLI named it as successful, its server version changed, and it
-      // passes the usual health and access checks. Everything else stays pending.
+      // the CLI named it as successful and it passes the same proof, health and
+      // access checks as any other. Everything else stays pending.
       const pending = new Set(names)
       const reported = reportedSuccesses(error.output)
       if (reported.size) {
         try {
           await verifySource()
-          const updated = await cloud.listFunctions()
-          const deployed = entries.filter(([key]) => reported.has(key) && updated[key]?.updateTime && updated[key].updateTime !== known[key]?.updateTime)
-          await checkpoint(deployed)
-          const done = new Set(deployed.map(([key]) => key))
-          for (const name of names) if (entries.every(([key, item]) => item.name !== name || done.has(key))) pending.delete(name)
+          const { saved, rejected } = await checkpoint(entries.filter(([key]) => reported.has(key)))
+          for (const [key, , reason] of rejected) log(`  ${key} stays pending: ${reason}`)
+          for (const name of names) if (entries.every(([key, item]) => item.name !== name || saved.has(key))) pending.delete(name)
         } catch (recoveryError) {
           checkStopped()
           log(`  Could not record the Functions that did deploy: ${recoveryError.message}`)
@@ -234,7 +271,9 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
       }
       // A later CLI step, such as image cleanup, can fail after every Function deployed.
       if (!pending.size) return null
-      return { pending: [...pending], error, kind: classifyFailure(error.output) }
+      const kind = classifyFailure(error.output)
+      if (kind === 'sign-in') throw new Error(`The Firebase CLI sign-in was rejected. Run "firebase login --reauth", then rerun this command; finished Functions are saved. ${error.message}`)
+      return { pending: [...pending], error, kind }
     }
 
     const total = plan.selectedNames.length
@@ -288,6 +327,10 @@ async function deployFunctions({ root, projectId, cloud, inventory, all = false,
   }
 }
 
+function currentCommit(root) {
+  try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
+}
+
 // Code the tracer cannot follow widens every Function that loads it. Name the
 // file when that is most of the deployment, so the cause is visible and fixable.
 function broadFallbacks(inventory) {
@@ -296,6 +339,17 @@ function broadFallbacks(inventory) {
   for (const item of items) for (const reason of item.dependencyFallbacks || []) counts[reason] = (counts[reason] || 0) + 1
   return Object.entries(counts).filter(([, count]) => count > 1 && count > items.length / 2)
     .map(([reason, count]) => `Broad dependency fallback, ${count} of ${items.length} regional endpoints: ${reason}`)
+}
+
+// The Firebase CLI signs in separately from gcloud. Find out before the build.
+// Only a rejected sign-in stops here; anything else is left to the deployment.
+function checkFirebaseSignIn(projectId, root, execute = execFileSync) {
+  try {
+    execute('firebase', ['functions:list', '--project', projectId, '--json'], { cwd: root, timeout: 60000, maxBuffer: 50 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (error) {
+    if (classifyFailure(`${error.stdout || ''}\n${error.stderr || ''}`) === 'sign-in')
+      throw new Error('The Firebase CLI sign-in was rejected. Run "firebase login --reauth", then rerun this command')
+  }
 }
 
 async function main(argv) {
@@ -317,15 +371,21 @@ async function main(argv) {
   const cloud = new DeployCloud({ projectId, location: region, bucket: process.env.DEPLOY_STATE_BUCKET })
   if (checkLock) {
     await cloud.assertNoDeploymentLock()
+    checkFirebaseSignIn(projectId, root)
     return
   }
   const before = snapshotInputs(root)
   const endpoints = discoverEndpoints(root, projectId)
   const environment = { ...process.env, NODE_ENV: 'production' }
-  const { planned: result, verifySource } = createSourceGuard({ root, before, trace: () => buildInventory(root, endpoints, environment) })
+  // Older fingerprint formats are slow to compute. Include only those that saved
+  // checkpoints still use; a missing one selects a Function, never skips it.
+  const saved = await cloud.ensureBucket() ? (await cloud.readState()).state : null
+  const versions = new Set([VERSION, saved?.version, ...Object.values(saved?.functions || {}).map(entry => entry?.fingerprintVersion)].filter(Number.isInteger))
+  const { planned: result, verifySource } = createSourceGuard({ root, before,
+    trace: planned => buildInventory(root, endpoints, environment, { formats: planned ? [VERSION] : [...versions] }) })
   if (result.conservativeReasons.length) console.log(`Selecting ALL Functions, because the source cannot be traced: ${result.conservativeReasons.join('; ')}`)
   for (const line of broadFallbacks(result.inventory)) console.log(line)
-  await deployFunctions({ root, projectId, cloud, inventory: result.inventory, all: all || result.conservativeReasons.length > 0, planOnly, verifySource,
+  await deployFunctions({ root, projectId, cloud, inventory: result.inventory, commit: currentCommit(root), proveSource: createSourceProof({ root, cloud }), all: all || result.conservativeReasons.length > 0, planOnly, verifySource,
     recoverBaseline: options => recoverBaselines({ root, endpoints, environment, inventory: result.inventory, externalInputs: result.externalInputs, cloud, ...options }) })
 }
 
@@ -334,4 +394,4 @@ if (require.main === module) main(process.argv.slice(2)).catch(error => {
   console.error(`Functions deployment aborted: ${error.message}`)
   process.exitCode = 1
 })
-module.exports = { broadFallbacks, discoverEndpoints, deployFunctions, runFirebase, firebaseBatchArgs }
+module.exports = { broadFallbacks, checkFirebaseSignIn, discoverEndpoints, deployFunctions, runFirebase, firebaseBatchArgs }

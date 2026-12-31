@@ -129,3 +129,22 @@ test('spreads that cannot be followed stay conservative and are named', t => {
     assert.deepEqual(broadFallbacks(inventory), ['Broad dependency fallback, 3 of 3 regional endpoints: functions/wrapper.js: unsupported module structure'], source)
   }
 })
+test('a require inside a function that names its exports follows only those', (t) => {
+  const f = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-inner-require-'))
+  t.after(() => fs.rmSync(f, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(f, 'functions'))
+  const write = (file, content) => fs.writeFileSync(path.join(f, 'functions', file), content)
+  write('package.json', '{}')
+  write('index.js', "exports.a = require('./a')")
+  write('a.js', "exports.named = onCall(() => { const { one } = require('./b'); return one }); exports.member = onCall(() => require('./b').two); exports.whole = onCall(() => { const b = require('./b'); return b })")
+  const endpoints = Object.fromEntries(['named', 'member', 'whole'].map(name => [`a-${name}`, { entryPoint: `a.${name}`, region: ['us-central1'], platform: 'gcfv2' }]))
+  const prints = (one, two, start = '') => {
+    write('b.js', `${start}const shared = 1; exports.one = () => ${one} + shared; exports.two = () => ${two}`)
+    return Object.fromEntries(Object.values(buildInventory(f, endpoints, {}).inventory).map(item => [item.name, item.fingerprint]))
+  }
+  const changed = (before, after) => Object.keys(before).filter(name => before[name] !== after[name]).sort()
+  const before = prints(1, 1)
+  assert.deepEqual(changed(before, prints(2, 1)), ['a-named', 'a-whole'])
+  assert.deepEqual(changed(before, prints(1, 2)), ['a-member', 'a-whole'])
+  assert.deepEqual(changed(before, prints(1, 1, 'startServer(); ')), ['a-member', 'a-named', 'a-whole'])
+})

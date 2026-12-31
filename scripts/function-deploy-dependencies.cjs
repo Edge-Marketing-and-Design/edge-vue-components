@@ -14,7 +14,7 @@ const exportName = (node) => {
 }
 const moduleExport = node => node?.object?.name === 'module' && property(node) === 'exports'
 
-function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV3 = false, legacyV4 = false, scopedRuntime = false, scopedTriggers = false, spreadExports = false, runtimeAssets = new Map() }) {
+function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV3 = false, legacyV4 = false, scopedRuntime = false, scopedTriggers = false, spreadExports = false, scopedRequires = false, runtimeAssets = new Map() }) {
   const modules = new Map()
   function inspect(file) {
     if (modules.has(file)) return modules.get(file)
@@ -478,6 +478,19 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
           if (def && (info.importOf(def.node.init) || def.type === 'ImportBinding')) {
             binding(file, ref.resolved, [property(current) || '*'])
             if (current.computed) visit(current.property)
+            return
+          }
+        }
+        // A require inside a function that names what it uses, as in
+        // `const { a } = require('./b')` or `require('./b').a`, depends on
+        // those exports, like one at the top of the file.
+        if (scopedRequires) {
+          const declared = current.type === 'VariableDeclarator' && current.id.type === 'ObjectPattern'
+            && current.id.properties.length && current.id.properties.every(p => p.type === 'Property' && !p.computed && p.value.type === 'Identifier')
+          const used = info.importOf(declared ? current.init : current.type === 'MemberExpression' ? current : null)
+          const names = declared ? current.id.properties.map(p => p.key.name || p.key.value) : []
+          if (used && (names.length || used.members.length) && !used.members.includes('*')) {
+            for (const name of names.length ? names : [null]) followImport(file, used.specifier, [...used.members, ...(name === null ? [] : [name])])
             return
           }
         }

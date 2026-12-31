@@ -109,7 +109,11 @@ missing/unrecognized locks and unsupported resolution retain whole-manifest/
 lock comparison for the affected consumer. Linked/local package sources fail
 closed because their content cannot be proven from an immutable npm lock entry.
 Node runtime, module/build settings, lock format, SDK endpoint options and
-shared deployment configuration remain shared inputs.
+shared deployment configuration remain shared inputs. Of `package.json` scripts,
+only install and build hooks count, with the scripts and local files they name;
+test and convenience scripts do not. Of `firebase.json`, only the `functions`
+section counts, and of `.firebaserc`, only `projects`. Hosting, rules and
+emulator settings deploy in their own stages.
 
 Production `.env` values remain shared because SDKs can read variables without
 an explicit application `process.env.NAME` reference. They are parsed, so comments,
@@ -162,6 +166,9 @@ module (`const shared = require('./shared')` or an inline `require`); a key
 written after the spread replaces the shared one. Spreads of anything else are
 unsupported structures. A module like that, loaded by `index.js`, widens every
 Function; the plan then prints `Broad dependency fallback` with the file name.
+A `require` inside a function follows only the exports it names, as in
+`const { a } = require('./b')` or `require('./b').a`. Any other use of the module
+follows all of it.
 A computed environment key (`process.env[name]`) widens only the Functions that
 run that code: they depend on every known environment key and the file's full
 local dependencies.
@@ -195,16 +202,25 @@ its log says what it is waiting for.
   deploy, waits 1, 4, then 10 minutes, and retries only the rest, in groups of 5,
   2, then 1. Temporary build and network failures get two shorter retries. Any
   other failure, such as an error in a Function's code, stops the run at once.
-  A Function from a failed batch is saved only if the CLI reported it successful,
-  its server version changed, and it passes the health and invoker checks.
-- **Sign-in:** a new access token is requested from gcloud before each batch, and
-  a rejected token is replaced once. If gcloud itself is signed out, the run stops
-  and names the command to run.
+  A Function from a failed batch is saved only if the CLI also reported it
+  successful.
+- **Proof of what shipped:** a Function is saved only when its version on the
+  server is new since just before the batch and has settled, the revision being
+  served is the one that version created, and the server's immutable source
+  archive holds this checkout's production files and settings. If another
+  deployment replaced it, or its version never changed, it stays pending and the
+  run says why. The other Functions in the batch are still saved. Each checkpoint
+  records the source archive, revision and commit.
+- **Sign-in:** gcloud and the Firebase CLI sign in separately. Both are checked
+  before the build. A new gcloud token is requested before each batch, and a
+  rejected one is replaced once. If either is signed out, the run stops and names
+  the command to run; finished Functions stay saved.
 - **Progress:** each batch prints the time, how many Functions are done and an
   estimate of the time left. A batch or wait longer than a minute prints a line
   every minute.
-- **Stopping:** Ctrl-C, a closed terminal or a normal kill ends the current step
-  and releases the lock. If the lock cannot be released, the original error is
+- **Stopping:** at any point after the lock is taken, Ctrl-C, a closed terminal or
+  a normal kill ends the current step and releases the lock. During source
+  analysis this can take a minute. If the lock cannot be released, the original error is
   still shown, followed by the exact command that removes that lock.
 
 ### Shared deployment state contract
@@ -267,6 +283,11 @@ resolve read access/configuration or deliberately use `--all-functions`.
 Explicit full deployments do not need source recovery. After migration, normal
 handler comparisons require no historical source downloads. All deployers must
 pull the updated scripts before using version-9 state; older runners fail closed.
+Before the first version-9 write, the runner copies the older state to
+`functions/state-v1.before-v9.json` in the same bucket. To go back to an older
+runner, copy that file over `functions/state-v1.json` while no deployment is
+running; Functions deployed since then appear as changed and are selected again.
+Old formats are computed only while saved checkpoints still use them.
 An operator-requested `redeployRequested: true` selects just that checkpoint's
 Function even when its fingerprint matches. Successful deployment replaces the
 checkpoint and clears this one-time request; failed deployments retain it.
@@ -282,7 +303,7 @@ After a failure, rerun the same command: everything already checkpointed is
 skipped. Edits during deployment abort the current batch checkpoint. Removed tracked
 Functions stop the runner for deliberate deletion/migration and state
 reconciliation; this script never automatically deletes Functions. Direct CLI
-deployments do not update this state and will be detected through remote
+deployments, which should be avoided, do not update this state and will be detected through remote
 `updateTime` drift on the next normal deployment.
 
 `functions/deploy-lock.json` stores a unique hostname/process/nonce owner and

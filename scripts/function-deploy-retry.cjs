@@ -8,11 +8,13 @@ const QUOTA_STEPS = [{ wait: MINUTE, size: 5 }, { wait: 4 * MINUTE, size: 2 }, {
 const TEMPORARY_STEPS = [{ wait: 15 * SECOND, size: 5 }, { wait: MINUTE, size: 2 }]
 
 const plain = text => text.replace(/\x1b\[[0-9;]*m/g, '')
-const QUOTA = /quota exceeded|exceeded (?:your |the )?(?:current )?quota|RESOURCE_EXHAUSTED|HTTP Error: 429|too many requests|rate limit exceeded/i
-const TEMPORARY = /HTTP Error: 5\d\d|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network timeout|fetch failed|Build failed with status: (?:EXPIRED|TIMEOUT|INTERNAL_ERROR)|Build failed with status: FAILURE and message: An unexpected error occurred/i
+const SIGN_IN = /Authentication Error|credentials are no longer valid|Failed to authenticate|HTTP Error: 401/i
+const QUOTA = /exceeded maximum retries while deploying functions|quota exceeded|exceeded (?:your |the )?(?:current )?quota|RESOURCE_EXHAUSTED|HTTP Error: 429|too many requests|rate limit exceeded/i
+const TEMPORARY = /HTTP Error: (?:409|5\d\d)|unable to queue the operation|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network timeout|fetch failed|Build failed with status: (?:EXPIRED|TIMEOUT|INTERNAL_ERROR)|Build failed with status: FAILURE and message: An unexpected error occurred/i
 
 function classifyFailure(output = '') {
   const text = plain(output)
+  if (SIGN_IN.test(text)) return 'sign-in'
   return QUOTA.test(text) ? 'quota' : TEMPORARY.test(text) ? 'temporary' : null
 }
 const retrySteps = kind => kind === 'quota' ? QUOTA_STEPS : kind === 'temporary' ? TEMPORARY_STEPS : []

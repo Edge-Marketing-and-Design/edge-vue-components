@@ -226,3 +226,105 @@ for (const [when, script] of [['a batch', 'echo READY; exec sleep 30'], ['a usag
   assert.equal(code, 1)
   assert.match(output, /RELEASED[\s\S]*STOPPED Deployment interrupted/)
 })
+
+// Deployed source that differs from ours, or was never replaced.
+const { DifferentSourceError, createSourceProof } = require('../../scripts/function-deploy-proof.cjs')
+const { checkFirebaseSignIn } = require('../../scripts/deploy-functions.cjs')
+test('another writer replacing a revision during verification is never saved as ours', async () => {
+  const s = server(3)
+  const owner = {}
+  const proveSource = async (item) => { if (owner[item.name] === 'other') throw new DifferentSourceError('the server is running different source (cms.js)'); return { sha256: 'ours' } }
+  s.cloud.assertHealthy = async (item) => { if (item.name === 'f1' && !owner.f1) { owner.f1 = 'other'; s.deploy(['f1']) } }
+  await assert.rejects(s.run({ proveSource, commit: 'abc', runBatch: async (args) => { s.deploy(names(args)) } }), /us-central1\/f1 \(the server is running different source/)
+  assert.deepEqual(Object.keys(s.saved.state.functions), ['us-central1/f0', 'us-central1/f2'])
+  assert.equal(s.saved.state.functions['us-central1/f0'].source.sha256, 'ours')
+  assert.equal(s.saved.state.functions['us-central1/f0'].commit, 'abc')
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, ['f1'])
+})
+test('an old revision that never changed is not saved after CLI success', async () => {
+  const s = server(2)
+  await assert.rejects(s.run({ runBatch: async () => { s.deploy(['f0']) } }), /f1 \(its version on the server did not change\)/)
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, ['f1'])
+})
+test('retries are judged against versions read just before each attempt', async () => {
+  const s = server(2)
+  let runs = 0
+  await assert.rejects(s.run({ runBatch: async (args) => {
+    // Someone else changes f1 during the first attempt; our retry then does nothing.
+    if (++runs === 1) { s.deploy(names(args)); throw failed(`${success('f0')}\n${CPU}`) }
+  } }), /f1 \(its version on the server did not change\)/)
+  assert.deepEqual(Object.keys(s.saved.state.functions), ['us-central1/f0'])
+})
+test('the deployed archive must hold this checkout\'s production source and settings', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-proof-test-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const local = { 'package.json': '{}', 'index.js': 'one', '.env.prod': 'A=1', '.env': 'B=2', 'guide.md': 'read at runtime', 'notes.md': 'notes', 'tests/a.test.js': 'test', '.env.local': 'LOCAL=1' }
+  for (const [file, content] of Object.entries(local)) { fs.mkdirSync(path.dirname(path.join(root, 'functions', file)), { recursive: true }); fs.writeFileSync(path.join(root, 'functions', file), content) }
+  const item = { inputSummary: { sources: { 'functions/index.js': 'x', 'functions/guide.md': 'x' } } }
+  const check = (changes) => {
+    let reads = 0
+    const files = Object.entries({ ...local, '.env': 'B=2\nGOOGLE_ADDED=1', '.runtimeconfig.json': '{}', ...changes }).filter(([, content]) => content !== null).map(([file, content]) => ({ path: file, content: Buffer.from(content) }))
+    const prove = createSourceProof({ root, cloud: { describeSource: async () => ({ md5Hash: 'm', size: '1', bucket: 'b', object: 'o', generation: '3' }), readSource: async () => { reads++; return { files, sha256: 's' } } } })
+    return { prove: () => prove(item, {}), reads: () => reads }
+  }
+  const same = check({ 'notes.md': 'other notes', 'tests/a.test.js': 'other test', '.env.local': 'LOCAL=2', 'firestore-debug.log': 'noise' })
+  assert.deepEqual(await same.prove(), { bucket: 'b', object: 'o', generation: '3', sha256: 's' })
+  await same.prove()
+  assert.equal(same.reads(), 1)
+  for (const changes of [{ 'index.js': 'two' }, { 'index.js': null }, { 'extra.js': 'new' }, { '.env.prod': 'A=2' }, { '.env.prod': null }, { '.env': 'B=3' }, { 'guide.md': 'changed' }])
+    await assert.rejects(check(changes).prove(), DifferentSourceError, JSON.stringify(changes))
+})
+test('an older state is kept before it is upgraded', async () => {
+  const s = server(1), order = []
+  s.saved.state = { version: 8, projectId: 'test-project', functions: { 'us-central1/f0': { fingerprint: 'v8', remoteUpdateTime: 'v1' } } }
+  s.inventory['us-central1/f0'].handlerV8Fingerprint = 'v8'
+  s.cloud.backupState = async (state, version) => { order.push([state.version, version]) }
+  await s.run({ runBatch: () => { throw new Error('must not deploy') } })
+  assert.deepEqual(order, [[8, 9]])
+  assert.equal(s.saved.state.version, 9)
+  const { cloud, calls } = api([{ status: 412 }])
+  await cloud.backupState({ version: 8 }, 9)
+  assert.match(calls[0][1], /before-v9\.json&ifGenerationMatch=0/)
+})
+test('the CLI\'s own retry summary and sign-in failures are recognized', async () => {
+  assert.equal(classifyFailure('Exceeded maximum retries while deploying functions. If you are deploying a large number of functions, please deploy your functions in batches'), 'quota')
+  assert.equal(classifyFailure('HTTP Error: 409, unable to queue the operation'), 'temporary')
+  assert.equal(classifyFailure('Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth'), 'sign-in')
+  const s = server(1)
+  await assert.rejects(s.run({ runBatch: async () => { throw failed('Your credentials are no longer valid') } }), /firebase login --reauth/)
+  assert.throws(() => checkFirebaseSignIn('test-project', '/', () => { throw Object.assign(new Error('x'), { stdout: '{"error":"Failed to authenticate, have you run firebase login?"}' }) }), /firebase login --reauth/)
+  checkFirebaseSignIn('test-project', '/', () => { throw new Error('offline') })
+})
+test('only build scripts and the Functions part of firebase.json affect Functions', (t) => {
+  const s = sources(t)
+  const base = { scripts: { test: 'node --test', postinstall: 'npm run setup && node tools/link.js', setup: 'echo 1' } }
+  const config = { functions: [{ source: 'functions' }], hosting: { ignore: [] } }
+  s.write('functions/tools/link.js', 'link()')
+  const print = (manifest = base, firebase = config) => {
+    s.write('functions/package.json', JSON.stringify(manifest)); s.write('firebase.json', JSON.stringify(firebase))
+    return s.trace().inventory['us-central1/alpha-one'].fingerprint
+  }
+  const before = print()
+  assert.equal(print({ scripts: { ...base.scripts, test: 'node --test tests/', extra: 'x' } }), before)
+  assert.equal(print(base, { ...config, hosting: { ignore: ['a'] }, emulators: {} }), before)
+  assert.notEqual(print({ scripts: { ...base.scripts, setup: 'echo 2' } }), before)
+  assert.notEqual(print({ scripts: { ...base.scripts, build: 'tsc' } }), before)
+  assert.notEqual(print(base, { ...config, functions: [{ source: 'functions', predeploy: 'x' }] }), before)
+  assert.notEqual(print({ ...base, engines: { node: '24' } }), before)
+  print()
+  s.write('functions/tools/link.js', 'other()')
+  assert.notEqual(print(), before)
+})
+test('stopping during the first state read releases the lock', async () => {
+  const program = `
+    const { deployFunctions } = require(${JSON.stringify(path.resolve(__dirname, '../../scripts/deploy-functions.cjs'))})
+    const cloud = { ensureBucket: async () => true, acquireLock: async () => '7', releaseLock: async () => console.log('RELEASED'), listFunctions: async () => ({}),
+      readState: async () => { console.log('READING'); await new Promise(resolve => setTimeout(resolve, 1500)); return { state: null, generation: '0' } } }
+    deployFunctions({ root: '/', projectId: 'test-project', cloud, runBatch: () => console.log('DEPLOYED'), inventory: { 'us-central1/f0': { name: 'f0', region: 'us-central1', fingerprint: 'x' } } }).catch((error) => { console.log('STOPPED ' + error.message); process.exitCode = 1 })`
+  const child = spawn(process.execPath, ['-e', program])
+  let output = ''
+  child.stdout.on('data', (text) => { output += text; if (/READING/.test(output) && !child.killed) child.kill('SIGTERM') })
+  assert.equal(await new Promise(resolve => child.once('close', resolve)), 1)
+  assert.match(output, /RELEASED[\s\S]*STOPPED Deployment interrupted/)
+  assert.doesNotMatch(output, /DEPLOYED/)
+})

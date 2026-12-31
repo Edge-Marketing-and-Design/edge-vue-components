@@ -301,20 +301,24 @@ function fakeCloud() {
   const calls = []
   let state = null
   let generation = '0'
+  const versions = {}
   return {
     calls,
+    deploy: name => { versions[name] = (versions[name] || 0) + 1 },
     ensureBucket: async options => { calls.push(['bucket', options]); return true },
     acquireLock: async () => { calls.push(['lock']); return 'lock-1' },
     releaseLock: async lock => calls.push(['unlock', lock]),
     readState: async () => ({ state: state && structuredClone(state), generation }),
-    listFunctions: async () => Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`us-central1/f${i}`, { state: 'ACTIVE', updateTime: 'updated' }])),
+    listFunctions: async () => Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`us-central1/f${i}`, { state: 'ACTIVE', updateTime: versions[`f${i}`] ? `updated-${versions[`f${i}`]}` : 'updated' }])),
     assertHealthy: async () => calls.push(['healthy']),
     ensureInvoker: async () => calls.push(['invoker']),
     writeState: async (next, previous) => { assert.equal(previous, generation); state = structuredClone(next); generation = String(Number(generation) + 1); calls.push(['state', Object.keys(state.functions).length]); return generation },
   }
 }
 const largeInventory = () => Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`us-central1/f${i}`, { name: `f${i}`, region: 'us-central1', callable: i === 0, fingerprint: `hash-${i}` }]))
-const run = options => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud: fakeCloud(), inventory: largeInventory(), log: () => {}, pause: async () => {}, ...options })
+const run = ({ cloud = fakeCloud(), runBatch, ...options }) => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud, inventory: largeInventory(), log: () => {}, pause: async () => {}, ...options,
+  // Like Firebase, a successful batch gives each of its Functions a new version.
+  runBatch: async (args) => { await runBatch(args); args[2].split(',').forEach(name => cloud.deploy?.(name.replace('functions:', ''))) } })
 
 test('sequential batches stay at 10 names and checkpoint each successful batch', async () => {
   const cloud = fakeCloud()
@@ -335,12 +339,15 @@ test('failed batches are pending on retry, previously successful ones are skippe
   const retry = await run({ cloud, planOnly: true })
   assert.equal(retry.selectedNames.length, 13)
 })
-test('bad health or IAM prevents checkpointing even after CLI success', async () => {
+test('bad health or IAM keeps a Function pending even after CLI success, without losing the others', async () => {
   for (const method of ['assertHealthy', 'ensureInvoker']) {
     const cloud = fakeCloud()
     cloud[method] = async () => { throw new Error('not ready') }
     await assert.rejects(run({ cloud, runBatch: async () => {} }), /not ready/)
-    assert.equal((await cloud.readState()).state, null)
+    // Every Function is unhealthy; only f0 is callable and needs an invoker.
+    const saved = Object.keys((await cloud.readState()).state?.functions || {})
+    assert.equal(saved.length, method === 'assertHealthy' ? 0 : 9)
+    assert.equal(saved.includes('us-central1/f0'), false)
     assert.equal(cloud.calls.at(-1)[0], 'unlock')
   }
 })
