@@ -41,7 +41,7 @@ endpoints may match, and existing Functions cannot change generation or event
 trigger type in that forced batch. Such migrations require a separate explicit
 deployment. These checks retain deletion/migration protection that Firebase's
 `--force` would otherwise bypass. Fingerprints/checkpoint formats do not change;
-failed batches remain pending and only healthy successful batches checkpoint. Frontend-only changes skip Functions and
+failed Functions remain pending and only healthy deployed Functions checkpoint. Frontend-only changes skip Functions and
 their IAM stage once a baseline exists.
 
 ```sh
@@ -121,7 +121,7 @@ key is excluded only when none of the statically discovered production source
 identifiers/string literals reference it. A reference disables the exemption.
 This changes comparison only, never actual configuration/runtime values.
 The same Hub policy is used when comparing immutable historical archives.
-Exact v1–v7 comparison remains unchanged, preserving checkpoint source proof.
+Exact v1–v8 comparison remains unchanged, preserving checkpoint source proof.
 Runtime overrides referenced by application source remain included. Diagnostics show key names, never environment values.
 For example, a template-engine upgrade now reports only its consumers:
 
@@ -157,16 +157,55 @@ paths, while unrelated documentation is excluded.
 Comments outside traced definitions and unused pure declarations do not select
 Functions. This is conservative static tracing, not runtime execution analysis:
 unsupported module/export structures use the full local dependency closure.
+`module.exports = { ...shared, own }` is followed when `shared` is a whole local
+module (`const shared = require('./shared')` or an inline `require`); a key
+written after the spread replaces the shared one. Spreads of anything else are
+unsupported structures. A module like that, loaded by `index.js`, widens every
+Function; the plan then prints `Broad dependency fallback` with the file name.
+A computed environment key (`process.env[name]`) widens only the Functions that
+run that code: they depend on every known environment key and the file's full
+local dependencies.
 Emulator/debug logs (`firestore-debug.log`, `pubsub-debug.log`, etc.),
 `.env.dev`, `.env.local` and `.DS_Store` are excluded. Fingerprints normalize
 ordinary permissions to `644` and executable permissions to `755`; differences
 such as `600` versus `644` or `664` across developer checkouts do not select
 Functions. Executable-bit changes remain meaningful. Selection output includes
 the reason for each pending regional endpoint, plus aggregate reason counts.
-Dynamic/unresolved dependency analysis forces all Functions. New/missing,
+Dynamic `require`/`import`, unresolved local files and unparsed source force all
+Functions, and the plan names the file. New/missing,
 non-ACTIVE or externally updated remote Functions are selected too. Bump the
 planner `VERSION` deliberately when its fingerprint semantics change; reconcile
 the versioned state explicitly rather than silently accepting an old schema.
+
+### Long deployments, usage limits and interruptions
+
+A full deployment is expected to pause and recover without help. Leave it running;
+its log says what it is waiting for.
+
+- **Source check:** before and after each batch the runner compares the contents
+  of `functions/`, the root configuration files and external inputs with what it
+  planned. Only if a file differs does it trace the handlers again, and it stops
+  only if production inputs changed.
+- **Brief Google or network failures:** requests answered with 429 are repeated
+  after 2, 5, 15, 30 and 60 seconds, or longer if Google asks. Dropped
+  connections and 5xx answers are repeated for reads and for generation-checked
+  state and lock writes. A write whose answer was lost counts as saved only if
+  the stored object is exactly what was sent.
+- **A batch that hits a usage limit:** the runner saves the Functions that did
+  deploy, waits 1, 4, then 10 minutes, and retries only the rest, in groups of 5,
+  2, then 1. Temporary build and network failures get two shorter retries. Any
+  other failure, such as an error in a Function's code, stops the run at once.
+  A Function from a failed batch is saved only if the CLI reported it successful,
+  its server version changed, and it passes the health and invoker checks.
+- **Sign-in:** a new access token is requested from gcloud before each batch, and
+  a rejected token is replaced once. If gcloud itself is signed out, the run stops
+  and names the command to run.
+- **Progress:** each batch prints the time, how many Functions are done and an
+  estimate of the time left. A batch or wait longer than a minute prints a line
+  every minute.
+- **Stopping:** Ctrl-C, a closed terminal or a normal kill ends the current step
+  and releases the lock. If the lock cannot be released, the original error is
+  still shown, followed by the exact command that removes that lock.
 
 ### Shared deployment state contract
 
@@ -185,8 +224,8 @@ deployed source objects identified by `buildConfig.sourceProvenance`.
 `functions/state-v1.json` contains `version`, `projectId`, and `functions`, a map
 keyed by `<region>/<function-name>`. Each entry stores `fingerprint`,
 `fingerprintVersion`, `remoteUpdateTime` and `deployedAt`. The object name stays
-unchanged; its current schema/fingerprint version is 8. Exact version-1 through
-version-7 fingerprint comparators remain available for migration. Version-6 and newer
+unchanged; its current schema/fingerprint version is 9. Exact version-1 through
+version-8 fingerprint comparators remain available for migration. Version-6 and newer
 entries additionally store `inputSummary`: file/definition hashes, consumed
 package versions and lock-closure hashes, and environment-key hashes. This lets
 the next plan name specific source, package, configuration and environment-key
@@ -216,7 +255,9 @@ handler fingerprint until its deployment passes health/IAM checks; failed or
 interrupted deployments never mark pending code current. Original deployed
 timestamps are preserved during conversion. Reconciliation evidence records
 the immutable source bucket/object/generation and archive SHA-256, not source.
-Unverified legacy source is explicitly reported. A missing, non-ACTIVE or
+Unverified legacy source is explicitly reported. When the archive is readable but
+the checkpoint does not describe it with the current options (for example, after
+a memory change), that Function is simply selected and deployed. A missing, non-ACTIVE or
 externally updated legacy endpoint is already selected for actual deployment;
 it is never upgraded/skipped without proof, but does not need a baseline
 conversion to deploy. Its checkpoint changes only after successful deployment.
@@ -225,21 +266,20 @@ before promoting checkpoints or starting batches if required proof is missing;
 resolve read access/configuration or deliberately use `--all-functions`.
 Explicit full deployments do not need source recovery. After migration, normal
 handler comparisons require no historical source downloads. All deployers must
-pull the updated scripts before using version-8 state; older runners fail closed.
+pull the updated scripts before using version-9 state; older runners fail closed.
 An operator-requested `redeployRequested: true` selects just that checkpoint's
 Function even when its fingerprint matches. Successful deployment replaces the
 checkpoint and clears this one-time request; failed deployments retain it.
 Older operator-initialized checkpoints may additionally retain `reconciledAt`
 and `reconciliation` evidence from their original reconciliation.
 No source, plaintext env values, tokens or
-credentials are stored. A batch is checkpointed only after CLI success, ACTIVE
+credentials are stored. A Function is checkpointed only after CLI success, ACTIVE
 Function state, latest Gen 2 Cloud Run revision readiness, and callable invoker
 verification. State updates use GCS generation preconditions.
 
 The first deployment has no trusted baseline, so it deploys every Function.
-After a failure, rerun the same command: successful batches stay checkpointed,
-and the failed batch remains pending, even if some of its Functions succeeded.
-Edits during deployment abort the current batch checkpoint. Removed tracked
+After a failure, rerun the same command: everything already checkpointed is
+skipped. Edits during deployment abort the current batch checkpoint. Removed tracked
 Functions stop the runner for deliberate deletion/migration and state
 reconciliation; this script never automatically deletes Functions. Direct CLI
 deployments do not update this state and will be detected through remote

@@ -39,7 +39,7 @@ function fixture(t, version = 2, withRetiredEnv = false) {
   return { root, write, commit, oldRevision, state, remote, inventory, recover, plan, endpoints, git }
 }
 
-for (const version of [1, 2, 3, 4, 5, 6, 7]) test(`v${version} recovery proves old source before skipping unchanged siblings`, async t => {
+for (const version of [1, 2, 3, 4, 5, 6, 7, 8]) test(`v${version} recovery proves old source before skipping unchanged siblings`, async t => {
   const f = fixture(t, version)
   assert.ok(f.plan().selectedNames.includes('alpha-other'))
   const before = JSON.stringify(f.state)
@@ -95,7 +95,7 @@ test('source recovery remains portable without Git history', async t => {
   assert.deepEqual(f.plan(await f.recover()).selectedNames, ['alpha-one'])
 })
 
-for (const version of [5, 6, 7]) test(`retiring CLEARWATER_URL preserves source proof for v${version} checkpoints`, async t => {
+for (const version of [5, 6, 7, 8]) test(`retiring CLEARWATER_URL preserves source proof for v${version} checkpoints`, async t => {
   const f = fixture(t, version, true)
   const original = JSON.stringify(f.state)
   f.write('functions/.env.prod', '')
@@ -103,4 +103,21 @@ for (const version of [5, 6, 7]) test(`retiring CLEARWATER_URL preserves source 
   assert.equal(Object.keys(baselines).length, 3)
   assert.deepEqual(f.plan(baselines).selectedNames, ['alpha-one'])
   assert.equal(JSON.stringify(f.state), original)
+})
+
+test('a checkpoint whose options changed is selected without blocking its proven siblings', async t => {
+  const f = fixture(t, 8)
+  f.endpoints['alpha-other'].availableMemoryMb = 2048
+  const mismatched = new Set()
+  const baselines = await f.recover({ mismatched })
+  assert.deepEqual([...mismatched], ['us-central1/alpha-other'])
+  const plan = makePlan({ projectId: 'test-project', inventory: f.inventory(), state: f.state, remote: f.remote, baselines, mismatched, requireSourceProof: true })
+  assert.deepEqual(plan.selectedNames, ['alpha-one', 'alpha-other'])
+  assert.deepEqual(plan.selectionReasons['us-central1/alpha-other'], ['checkpoint does not match deployed source or current options'])
+})
+test('an unreadable archive is unverified, not a mismatch', async t => {
+  const f = fixture(t, 8)
+  const mismatched = new Set()
+  await f.recover({ mismatched, cloud: { describeSource: async () => { throw new Error('denied') } } })
+  assert.equal(mismatched.size, 0)
 })

@@ -314,7 +314,7 @@ function fakeCloud() {
   }
 }
 const largeInventory = () => Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`us-central1/f${i}`, { name: `f${i}`, region: 'us-central1', callable: i === 0, fingerprint: `hash-${i}` }]))
-const run = options => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud: fakeCloud(), inventory: largeInventory(), log: () => {}, ...options })
+const run = options => deployFunctions({ root: '/fixture', projectId: 'test-project', cloud: fakeCloud(), inventory: largeInventory(), log: () => {}, pause: async () => {}, ...options })
 
 test('sequential batches stay at 10 names and checkpoint each successful batch', async () => {
   const cloud = fakeCloud()
@@ -436,6 +436,22 @@ test('unverified legacy source never promotes checkpoints or silently starts a b
   assert.equal(batches, 0)
   assert.equal(cloud.calls.filter(call => call[0] === 'state').length, 0)
   assert.equal((await cloud.readState()).state.version, 3)
+})
+test('a mismatched checkpoint is deployed and replaced instead of blocking the run', async () => {
+  const cloud = fakeCloud(), inventory = largeInventory()
+  const keys = Object.keys(inventory)
+  await cloud.writeState({ version: 8, projectId: 'test-project', functions: Object.fromEntries(keys.map(key => [key, { fingerprint: 'old-source', remoteUpdateTime: 'updated' }])) }, '0')
+  const recoverBaseline = ({ mismatched }) => {
+    mismatched.add('us-central1/f0')
+    return Object.fromEntries(keys.filter(key => key !== 'us-central1/f0').map(key => [key, { fingerprint: inventory[key].fingerprint, legacyFingerprint: 'old-source', legacyVersion: 8,
+      sourceArchive: { bucket: 'test-source', object: 'source.zip', generation: '1', sha256: 'a'.repeat(64) } }]))
+  }
+  const batches = []
+  await run({ cloud, inventory, recoverBaseline, runBatch: async args => { batches.push(args) } })
+  assert.equal(batches.length, 1)
+  assert.ok(batches[0].includes('functions:f0'))
+  assert.equal((await cloud.readState()).state.functions['us-central1/f0'].fingerprint, inventory['us-central1/f0'].fingerprint)
+  assert.deepEqual((await run({ cloud, inventory, planOnly: true })).selectedNames, [])
 })
 test('a successful requested redeployment clears its one-time request', async () => {
   const cloud = fakeCloud()

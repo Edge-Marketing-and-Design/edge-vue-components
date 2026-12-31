@@ -1,13 +1,14 @@
 // Project-scoped cloud state. The constructor does no I/O; plan mode is read-only.
 const { execFileSync } = require('node:child_process')
 const { readSourceArchive } = require('./function-deploy-source.cjs')
+const { REQUEST_DELAYS, duration, sleep } = require('./function-deploy-retry.cjs')
 
 class CloudApiError extends Error {
   constructor(status, operation) { super(`${operation} failed (HTTP ${status})`); this.status = status }
 }
 
 class DeployCloud {
-  constructor({ projectId, bucket, location, fetchImpl = fetch, tokenProvider, commandRunner = execFileSync } = {}) {
+  constructor({ projectId, bucket, location, fetchImpl = fetch, tokenProvider, commandRunner = execFileSync, sleepImpl = sleep, log = console.error } = {}) {
     if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projectId || '')) throw new Error('Invalid deployment project ID')
     this.projectId = projectId
     this.bucket = bucket || `${projectId}-hub-deploy-state`
@@ -15,35 +16,80 @@ class DeployCloud {
     this.location = location || 'us-central1'
     this.fetch = fetchImpl
     this.commandRunner = commandRunner
-    this.tokenProvider = tokenProvider || (() => execFileSync('gcloud', ['auth', 'print-access-token', '--project', projectId], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim())
+    this.sleep = sleepImpl
+    this.log = log
+    this.signal = null
+    this.tokenProvider = tokenProvider || (() => {
+      try { return execFileSync('gcloud', ['auth', 'print-access-token', '--project', projectId], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
+      catch { throw new Error('gcloud could not provide an access token. Run "gcloud auth login", then rerun the deployment') }
+    })
     this.stateName = 'functions/state-v1.json'
     this.lockName = 'functions/deploy-lock.json'
   }
-  async request(url, { method = 'GET', body, optional404 = false } = {}) {
-    // gcloud hands back its own cached token, which may expire well before the
-    // local refresh time, so a rejected token is fetched again and the request
-    // is retried once. A 401 means the request was not carried out.
-    let response
-    for (let attempt = 0; attempt < 2; attempt++) {
+  // Drop the current token so the next request starts with a newer one.
+  renewToken() { this.token = '' }
+  // Sends one request, waiting out brief Google and network failures. 429 and
+  // 401 mean the request was not carried out, so any request can be repeated.
+  // After a dropped connection or 5xx it may have been: only reads and requests
+  // marked `idempotent` are repeated, and `ambiguous` tells the caller.
+  async send(url, { method = 'GET', body, idempotent = method === 'GET' } = {}) {
+    const operation = `${method} ${new URL(url).pathname}`
+    let renewed = false
+    let ambiguous = false
+    for (let attempt = 0; ;) {
       if (!this.token || Date.now() > this.tokenExpires) {
         this.token = await this.tokenProvider()
         this.tokenExpires = Date.now() + 10 * 60 * 1000
       }
-      response = await this.fetch(url, {
-        method, headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000),
-      })
-      if (response.status !== 401) break
-      this.token = ''
+      let response = null
+      let failure = null
+      try {
+        response = await this.fetch(url, {
+          method, headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000),
+        })
+      } catch (error) { failure = error }
+      // gcloud hands back its own cached token, which may expire well before
+      // the local refresh time, so a rejected token is fetched again once.
+      if (response?.status === 401 && !renewed) {
+        renewed = true
+        this.renewToken()
+        continue
+      }
+      const uncertain = !!failure || [500, 502, 503, 504].includes(response.status)
+      const retry = response?.status === 429 || (uncertain && idempotent)
+      if (!retry || attempt >= REQUEST_DELAYS.length) {
+        if (failure) throw new Error(`${operation} failed (${failure.name === 'TimeoutError' ? 'no answer within 60 seconds' : 'network error'})`)
+        return { response, ambiguous, operation }
+      }
+      ambiguous ||= uncertain
+      const asked = Number(response?.headers.get('retry-after')) * 1000 || 0
+      const wait = Math.max(REQUEST_DELAYS[attempt++], Math.min(asked, 120000))
+      this.log(`  Google is ${response?.status === 429 ? 'limiting requests' : 'not answering'} (${failure ? 'network error' : `HTTP ${response.status}`}); trying again in ${duration(wait)}.`)
+      await this.sleep(wait, this.signal)
+      renewed = false
     }
+  }
+  async request(url, { optional404 = false, ...options } = {}) {
+    const { response, ambiguous, operation } = await this.send(url, options)
     if (optional404 && response.status === 404) return null
-    if (!response.ok) throw new CloudApiError(response.status, `${method} ${new URL(url).pathname}`)
+    if (!response.ok) throw Object.assign(new CloudApiError(response.status, operation), { ambiguous })
     if (response.status === 204) return null
     return response.json()
   }
   objectUrl(name) { return `https://storage.googleapis.com/storage/v1/b/${this.bucket}/o/${encodeURIComponent(name)}` }
   async upload(name, value, generation) {
-    return this.request(`https://storage.googleapis.com/upload/storage/v1/b/${this.bucket}/o?uploadType=media&name=${encodeURIComponent(name)}&ifGenerationMatch=${generation}`, { method: 'POST', body: value })
+    try {
+      return await this.request(`https://storage.googleapis.com/upload/storage/v1/b/${this.bucket}/o?uploadType=media&name=${encodeURIComponent(name)}&ifGenerationMatch=${generation}`, { method: 'POST', body: value, idempotent: true })
+    } catch (error) {
+      // An attempt whose answer was lost may have been saved. It is ours only
+      // if the stored object is exactly what we sent.
+      if (error.status !== 412 || !error.ambiguous) throw error
+      const metadata = await this.request(this.objectUrl(name), { optional404: true })
+      const stored = metadata && await this.request(`${this.objectUrl(name)}?alt=media&generation=${metadata.generation}`, { optional404: true })
+      if (!stored || JSON.stringify(stored) !== JSON.stringify(value)) throw error
+      return metadata
+    }
   }
   async ensureBucket({ create = false } = {}) {
     const project = await this.request(`https://cloudresourcemanager.googleapis.com/v1/projects/${this.projectId}`)
@@ -96,7 +142,15 @@ class DeployCloud {
     }
   }
   async releaseLock(generation) {
-    await this.request(`${this.objectUrl(this.lockName)}?ifGenerationMatch=${generation}`, { method: 'DELETE' })
+    try {
+      await this.request(`${this.objectUrl(this.lockName)}?ifGenerationMatch=${generation}`, { method: 'DELETE', idempotent: true })
+    } catch (error) {
+      // Already gone: an earlier attempt removed it, but its answer was lost.
+      if (!error.ambiguous || ![404, 412].includes(error.status)) throw error
+    }
+  }
+  lockRemovalCommand(generation) {
+    return `gcloud storage rm gs://${this.bucket}/${this.lockName} --if-generation-match=${generation}`
   }
   async listFunctions() {
     const functions = {}

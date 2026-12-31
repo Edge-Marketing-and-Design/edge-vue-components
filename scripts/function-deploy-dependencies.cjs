@@ -14,12 +14,12 @@ const exportName = (node) => {
 }
 const moduleExport = node => node?.object?.name === 'module' && property(node) === 'exports'
 
-function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV3 = false, legacyV4 = false, scopedRuntime = false, scopedTriggers = false, runtimeAssets = new Map() }) {
+function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV3 = false, legacyV4 = false, scopedRuntime = false, scopedTriggers = false, spreadExports = false, runtimeAssets = new Map() }) {
   const modules = new Map()
   function inspect(file) {
     if (modules.has(file)) return modules.get(file)
     const ast = asts.get(file)
-    const info = { file, ast, source: fs.readFileSync(file, 'utf8'), exports: new Map(), bindings: new Map(), references: new Map(), init: [], imports: new Set(), execution: [], ambiguous: false }
+    const info = { file, ast, source: fs.readFileSync(file, 'utf8'), exports: new Map(), spreads: [], bindings: new Map(), references: new Map(), init: [], imports: new Set(), execution: [], ambiguous: false }
     modules.set(file, info)
     if (!ast) return info
     const top = new Set()
@@ -51,6 +51,21 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
     function addExport(name, value) {
       if (typeof name !== 'string' || !value || info.exports.has(name)) info.ambiguous = true
       else info.exports.set(name, value)
+      // A key written after a spread replaces that spread's value.
+      for (const spread of info.spreads) spread.replaced.add(name)
+    }
+    // module.exports = { ...shared, own }: only a whole local module can be
+    // followed. Any other spread leaves the module's exports unknown.
+    function addSpread(node) {
+      let source = node
+      if (node.type === 'Identifier') {
+        const definition = info.bindings.get(info.references.get(node.start)?.resolved)
+        source = definition?.parent?.kind === 'const' && definition.node.id?.type === 'Identifier' ? definition.node.init : null
+      }
+      const dependency = required(source) && resolve(file, required(source))
+      if (!dependency) return false
+      info.spreads.push({ dependency, replaced: new Set() })
+      return true
     }
     function descriptor(name, node) {
       const fields = node?.type === 'ObjectExpression' && node.properties
@@ -92,6 +107,7 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
       } else if (assignment?.type === 'AssignmentExpression' && moduleExport(assignment.left)) {
         if (assignment.right.type === 'ObjectExpression') {
           for (const p of assignment.right.properties) {
+            if (spreadExports && p.type === 'SpreadElement' && addSpread(p.argument)) continue
             const name = p.computed ? p.key?.value : p.key?.name || p.key?.value
             if (p.type !== 'Property' || typeof name !== 'string' || p.kind !== 'init') info.ambiguous = true
             else addExport(name, p.value)
@@ -407,6 +423,14 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
       if (!node) { fallback(file, 'missing export value'); return }
       capture(file, node, label)
     }
+    // Whether a spread module can supply this name. Unknown shapes can.
+    function supplies(file, name, visited = new Set()) {
+      if (visited.has(file)) return false
+      visited.add(file)
+      const info = inspect(file)
+      return !info.ast || info.ambiguous || info.exports.has(name) || info.exports.has('default')
+        || info.spreads.some(spread => supplies(spread.dependency, name, visited))
+    }
     function followExport(file, members) {
       initialize(file)
       const info = inspect(file), key = `${relative(file)}:export:${members.join('.')}`
@@ -417,14 +441,20 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
         return
       }
       if (!info.ast || info.ambiguous) { fallback(file, 'unsupported exports'); return }
+      const spreads = info.spreads.filter(spread => members[0] === '*'
+        || (!spread.replaced.has(members[0]) && supplies(spread.dependency, members[0])))
+      if (spreads.length) {
+        piece(file, `spread-exports:${members[0]}`, JSON.stringify(spreads.map(spread => relative(spread.dependency))))
+        for (const spread of spreads) followExport(spread.dependency, members)
+      }
       if (members[0] === '*') {
-        if (!info.exports.size) { fallback(file, 'opaque module value'); return }
+        if (!info.exports.size && !spreads.length) { fallback(file, 'opaque module value'); return }
         for (const name of info.exports.keys()) followExport(file, [name])
       } else if (info.exports.has(members[0])) {
         followValue(file, info.exports.get(members[0]), members.slice(1), `export:${members.join('.')}`)
       } else if (info.exports.has('default')) {
         followValue(file, info.exports.get('default'), members, `export:default.${members.join('.')}`)
-      } else fallback(file, `unresolved export ${members[0]}`)
+      } else if (!spreads.length) fallback(file, `unresolved export ${members[0]}`)
     }
     function capture(file, node, label) {
       const info = inspect(file), key = `${relative(file)}:capture:${label}`

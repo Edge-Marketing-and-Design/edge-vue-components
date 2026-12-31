@@ -38,7 +38,7 @@ test('ZIP decoding rejects traversal, absolute paths, symlinks and malformed arc
 test('downloads use immutable object generations and verify size/checksum before decoding', async () => {
   const buffer = zipFile('index.js')
   const descriptor = { bucket: 'source-bucket', object: 'function/source.zip', generation: '12', size: String(buffer.length), md5Hash: createHash('md5').update(buffer).digest('base64') }
-  const cloud = { token: 'test-token', fetch: async url => { assert.ok(url.includes('generation=12')); return new Response(buffer) } }
+  const cloud = { send: async url => { assert.ok(url.includes('generation=12')); return { response: new Response(buffer) } } }
   const archive = await readSourceArchive(cloud, descriptor)
   assert.match(archive.sha256, /^[a-f0-9]{64}$/)
   assert.equal(archive.files[0].path, 'index.js')

@@ -43,9 +43,9 @@ async function readSourceArchive(cloud, descriptor) {
   const { bucket, object, generation, md5Hash, size } = descriptor
   if (Number(size) > MAX_SOURCE_BYTES) throw new Error('Deployed source archive is too large')
   const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(object)}?generation=${encodeURIComponent(generation)}&alt=media`
-  // Metadata request refreshed the token. Never expose response bodies, source
-  // contents or authentication headers in logs/errors.
-  const response = await cloud.fetch(url, { headers: { Authorization: `Bearer ${cloud.token}` }, signal: AbortSignal.timeout(60000) })
+  // Never expose response bodies, source contents or authentication headers in
+  // logs/errors.
+  const { response } = await cloud.send(url)
   if (!response.ok) throw new Error(`Deployed source download failed (HTTP ${response.status})`)
   const chunks = []
   let length = 0

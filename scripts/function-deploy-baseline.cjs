@@ -6,12 +6,12 @@ const path = require('node:path')
 const { readRetiredEnvironmentKeys } = require('./function-deploy-config.cjs')
 const { VERSION, buildInventory, fingerprintAtVersion } = require('./function-deploy-plan.cjs')
 
-async function recoverBaselines({ root, endpoints, environment, inventory, state, remote, cloud, externalInputs = [], log = () => {} }) {
+async function recoverBaselines({ root, endpoints, environment, inventory, state, remote, cloud, externalInputs = [], mismatched = new Set(), log = () => {} }) {
   if (!state) return {}
   const retiredEnvironmentKeys = readRetiredEnvironmentKeys(root)
   const pending = Object.keys(inventory).filter(key => {
     const previous = state.functions?.[key], version = previous?.fingerprintVersion || state.version
-    return previous && [1, 2, 3, 4, 5, 6, 7].includes(version) && version < VERSION
+    return previous && Number.isInteger(version) && version >= 1 && version < VERSION
       && remote[key]?.state === 'ACTIVE' && remote[key].updateTime === previous.remoteUpdateTime
   })
   const descriptors = new Map(), groups = new Map(), recovered = {}
@@ -65,6 +65,10 @@ async function recoverBaselines({ root, endpoints, environment, inventory, state
         const previous = state.functions[key], version = previous.fingerprintVersion || state.version
         return proof.inventory[key] && fingerprintAtVersion(proof.inventory[key], version) === previous.fingerprint
       })
+      // The deployed source was read, but this checkpoint does not describe it
+      // with today's configuration (for example, new memory options). Report it:
+      // redeploying replaces the checkpoint, so it needs no proof.
+      for (const key of keys) if (proof.inventory[key] && !matches.includes(key)) mismatched.add(key)
       if (!matches.length) continue
       const matchedNames = new Set(matches.map(key => inventory[key].name))
       const handlers = buildInventory(snapshot, Object.fromEntries(Object.entries(selectedEndpoints).filter(([name]) => matchedNames.has(name))), environment, { formats: [VERSION], retiredEnvironmentKeys })

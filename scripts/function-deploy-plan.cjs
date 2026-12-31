@@ -8,11 +8,11 @@ const { createRuntimeInputs, describeInputChanges } = require('./function-deploy
 
 const { readRetiredEnvironmentKeys } = require('./function-deploy-config.cjs')
 
-const VERSION = 8
-const SUPPORTED_VERSIONS = [1, 2, 3, 4, 5, 6, 7, VERSION]
+const VERSION = 9
+const SUPPORTED_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, VERSION]
 const fingerprintAtVersion = (item, version) => version === 1 ? item.legacyFingerprint
   : version === 2 ? item.moduleFingerprint : version === 3 ? item.handlerV3Fingerprint
-    : version === 4 ? item.handlerV4Fingerprint : version === 5 ? item.handlerV5Fingerprint : version === 6 ? item.handlerV6Fingerprint : version === 7 ? item.handlerV7Fingerprint : item.fingerprint
+    : version === 4 ? item.handlerV4Fingerprint : version === 5 ? item.handlerV5Fingerprint : version === 6 ? item.handlerV6Fingerprint : version === 7 ? item.handlerV7Fingerprint : version === 8 ? item.handlerV8Fingerprint : item.fingerprint
 const transientInput = file => /^(?:\.DS_Store|\.env\.(?:dev|local)|[a-z0-9-]+-debug(?:\.[^.]+)*\.log)$/.test(path.basename(file))
 const digest = value => createHash('sha256').update(value).digest('hex')
 const stable = value => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
@@ -53,6 +53,9 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
   const ownedAssets = new Set()
   const environmentNames = new Set(['NODE_ENV', 'FIREBASE_STORE_REGION', 'FIREBASE_STORAGE_BUCKET_REGION'])
   const uncertain = new Set()
+  // A computed process.env key is a problem only for the handlers that run it;
+  // the tracer widens those. Formats 1-8 widened every Function for it.
+  let dynamicEnvironment = false
   const externalInputs = new Set()
   function resolve(from, specifier) {
     if (!specifier.startsWith('.')) return null
@@ -110,7 +113,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
         && node.object.object?.name === 'process' && property(node.object) === 'env') {
         const name = property(node)
         if (name) environmentNames.add(name)
-        else uncertain.add('Dynamic process.env access')
+        else dynamicEnvironment = true
       }
     })
     deps.forEach(scan)
@@ -172,7 +175,8 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     environment,
   }
   const fullFiles = allFiles.filter(file => !/(?:^|\/)(?:tests?|__tests__)(?:\/|$)/.test(path.relative(sourceDir, file)))
-  const trace = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true })
+  const trace = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true, spreadExports: true })
+  const traceV8 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true })
   const traceV7 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true })
   const traceV5 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets })
   const traceV4 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV4: true })
@@ -193,30 +197,33 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     })
     return !referenced
   })
-  const runtimeInputs = formats.includes(VERSION) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys }) : null
+  const runtimeInputs = formats.includes(VERSION) || formats.includes(8) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys }) : null
   const runtimeInputsV7 = formats.includes(7) ? createRuntimeInputs({ sourceDir, allFiles, ignoredEnvironmentKeys }) : null
   const runtimeInputsV6 = formats.includes(6) ? createRuntimeInputs({ sourceDir, allFiles }) : null
+  const legacyUncertain = uncertain.size > 0 || dynamicEnvironment
   const inventory = {}
   for (const [name, endpoint] of Object.entries(endpoints)) {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) throw new Error('Invalid discovered Function name')
     const regions = endpoint.region || [env.FIREBASE_STORE_REGION || 'us-west1']
     if (!Array.isArray(regions) || !regions.length || regions.some(region => !/^[a-z]+-[a-z]+\d$/.test(region)))
       throw new Error(`Unresolved regions for ${name}`)
-    const inputs = uncertain.size ? fullFiles : [...closure(groups.get(endpoint.entryPoint?.split('.')[0]))]
+    const inputs = legacyUncertain ? fullFiles : [...closure(groups.get(endpoint.entryPoint?.split('.')[0]))]
     const files = hashFiles(inputs)
     const legacyFiles = hashFiles(inputs, true)
     const graph = formats.includes(VERSION) ? trace(entry, endpoint.entryPoint) : null
+    const graphV8 = formats.includes(8) ? traceV8(entry, endpoint.entryPoint) : null
     const graphV7 = formats.includes(7) || formats.includes(6) ? traceV7(entry, endpoint.entryPoint) : null
     const graphV5 = formats.includes(5) ? traceV5(entry, endpoint.entryPoint) : null
     const graphV4 = formats.includes(4) ? traceV4(entry, endpoint.entryPoint) : null
     const graphV3 = formats.includes(3) ? traceV3(entry, endpoint.entryPoint) : null
-    const inputSummary = runtimeInputs ? runtimeInputs(graph, uncertain.size > 0) : undefined
-    const inputSummaryV7 = runtimeInputsV7 ? runtimeInputsV7(graphV7, uncertain.size > 0) : undefined
-    const inputSummaryV6 = runtimeInputsV6 ? runtimeInputsV6(graphV7, uncertain.size > 0) : undefined
-    for (const [summary, sourceGraph] of [[inputSummary, graph], [inputSummaryV7, graphV7], [inputSummaryV6, graphV7]].filter(([summary]) => summary)) {
+    const inputSummary = graph ? runtimeInputs(graph, uncertain.size > 0) : undefined
+    const inputSummaryV8 = graphV8 ? runtimeInputs(graphV8, legacyUncertain) : undefined
+    const inputSummaryV7 = runtimeInputsV7 ? runtimeInputsV7(graphV7, legacyUncertain) : undefined
+    const inputSummaryV6 = runtimeInputsV6 ? runtimeInputsV6(graphV7, legacyUncertain) : undefined
+    for (const [summary, sourceGraph, wholeSource] of [[inputSummary, graph, uncertain.size > 0], [inputSummaryV8, graphV8, legacyUncertain], [inputSummaryV7, graphV7, legacyUncertain], [inputSummaryV6, graphV7, legacyUncertain]].filter(([summary]) => summary)) {
       for (const [file, mode, hash] of configuration) summary.configuration[file] = digest(stable([mode, hash]))
       const sources = new Map()
-      for (const piece of uncertain.size ? hashFiles(fullFiles) : sourceGraph.pieces) {
+      for (const piece of wholeSource ? hashFiles(fullFiles) : sourceGraph.pieces) {
         if (!sources.has(piece[0])) sources.set(piece[0], [])
         sources.get(piece[0]).push(piece)
       }
@@ -230,12 +237,13 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
         callable: !!endpoint.callableTrigger,
         eventTrigger: endpoint.eventTrigger || null,
         fingerprint: formats.includes(VERSION) ? digest(stable({ common, files: handlerFiles, endpoint })) : undefined,
-        handlerV7Fingerprint: formats.includes(7) ? digest(stable({ common: { version: 7, configuration, inputs: inputSummaryV7 }, files: uncertain.size ? hashFiles(fullFiles) : graphV7?.pieces, endpoint })) : undefined,
-        handlerV6Fingerprint: formats.includes(6) ? digest(stable({ common: { version: 6, configuration, inputs: inputSummaryV6 }, files: uncertain.size ? hashFiles(fullFiles) : graphV7?.pieces, endpoint })) : undefined,
-        handlerV5Fingerprint: formats.includes(5) ? digest(stable({ common: { version: 5, configuration: v5Configuration, environment: uncertain.size ? environment : graphV5.environment }, files: uncertain.size ? hashFiles(fullFiles) : graphV5.pieces, endpoint })) : undefined,
+        handlerV8Fingerprint: graphV8 ? digest(stable({ common: { version: 8, configuration, inputs: inputSummaryV8 }, files: legacyUncertain ? hashFiles(fullFiles) : graphV8.pieces, endpoint })) : undefined,
+        handlerV7Fingerprint: formats.includes(7) ? digest(stable({ common: { version: 7, configuration, inputs: inputSummaryV7 }, files: legacyUncertain ? hashFiles(fullFiles) : graphV7?.pieces, endpoint })) : undefined,
+        handlerV6Fingerprint: formats.includes(6) ? digest(stable({ common: { version: 6, configuration, inputs: inputSummaryV6 }, files: legacyUncertain ? hashFiles(fullFiles) : graphV7?.pieces, endpoint })) : undefined,
+        handlerV5Fingerprint: formats.includes(5) ? digest(stable({ common: { version: 5, configuration: v5Configuration, environment: legacyUncertain ? environment : graphV5.environment }, files: legacyUncertain ? hashFiles(fullFiles) : graphV5.pieces, endpoint })) : undefined,
         ...(inputSummary ? { inputSummary } : {}),
-        handlerV4Fingerprint: graphV4 ? digest(stable({ common: { version: 4, configuration: legacyConfiguration, environment: uncertain.size ? environment : graphV4.environment }, files: uncertain.size ? hashFiles(fullFiles) : graphV4.pieces, endpoint })) : undefined,
-        handlerV3Fingerprint: graphV3 ? digest(stable({ common: { version: 3, configuration: legacyConfiguration, environment: uncertain.size ? environment : graphV3.environment }, files: uncertain.size ? hashFiles(fullFiles) : graphV3.pieces, endpoint })) : undefined,
+        handlerV4Fingerprint: graphV4 ? digest(stable({ common: { version: 4, configuration: legacyConfiguration, environment: legacyUncertain ? environment : graphV4.environment }, files: legacyUncertain ? hashFiles(fullFiles) : graphV4.pieces, endpoint })) : undefined,
+        handlerV3Fingerprint: graphV3 ? digest(stable({ common: { version: 3, configuration: legacyConfiguration, environment: legacyUncertain ? environment : graphV3.environment }, files: legacyUncertain ? hashFiles(fullFiles) : graphV3.pieces, endpoint })) : undefined,
         moduleFingerprint: digest(stable({ common: moduleCommon, files, endpoint })),
         legacyFingerprint: digest(stable({ common: legacyCommon, files: legacyFiles, endpoint })),
         dependencyFallbacks: graph?.fallbacks || [],
@@ -247,7 +255,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
   return { inventory, conservativeReasons: [...uncertain].sort(), externalInputs: [...externalInputs].map(file => path.relative(root, file)) }
 }
 
-function makePlan({ projectId, inventory, state, remote, all = false, baselines = {}, requireSourceProof = false }) {
+function makePlan({ projectId, inventory, state, remote, all = false, baselines = {}, mismatched = new Set(), requireSourceProof = false }) {
   if (state && (!SUPPORTED_VERSIONS.includes(state.version) || state.projectId !== projectId || !state.functions || typeof state.functions !== 'object' || Array.isArray(state.functions)))
     throw new Error('Invalid deployment state or wrong project; refusing to skip Functions')
   const removed = Object.keys(state?.functions || {}).filter(key => !inventory[key])
@@ -280,7 +288,8 @@ function makePlan({ projectId, inventory, state, remote, all = false, baselines 
       previous?.redeployRequested && 'explicit redeployment requested',
       !previous && 'no successful checkpoint',
       legacy && requireSourceProof && !recovered && remote[key]?.state === 'ACTIVE'
-        && remote[key].updateTime === previous.remoteUpdateTime && 'unverified legacy deployed source',
+        && remote[key].updateTime === previous.remoteUpdateTime
+        && (mismatched.has(key) ? 'checkpoint does not match deployed source or current options' : 'unverified legacy deployed source'),
       previous && checkpoint !== expected && !(legacy && requireSourceProof && !recovered) && (recovered ? 'handler dependencies changed' : legacy ? 'legacy fingerprint changed' : 'production inputs changed'),
       !remote[key] && 'missing on server',
       remote[key] && remote[key].state !== 'ACTIVE' && 'server function not ACTIVE',
@@ -301,4 +310,4 @@ function makePlan({ projectId, inventory, state, remote, all = false, baselines 
   return { selectedNames: names, batches, selectionReasons, inputChanges, baselineUpgrades, baselineConversions }
 }
 
-module.exports = { VERSION, buildInventory, makePlan, fingerprintAtVersion, digest, stable }
+module.exports = { VERSION, buildInventory, makePlan, fingerprintAtVersion, transientInput, digest, stable }
