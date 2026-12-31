@@ -7,12 +7,14 @@ PROJECT_ROOT="$(CDPATH= cd -- "$EDGE_DEPLOY_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
 all_functions=0
+allow_broad=0
 plan_functions=0
 for deploy_arg in "$@"; do
   case "$deploy_arg" in
     --all-functions) all_functions=1 ;;
+    --allow-broad) allow_broad=1 ;;
     --plan-functions) plan_functions=1 ;;
-    *) echo "Usage: sh edge/deploy.sh [--all-functions] [--plan-functions]" >&2; exit 1 ;;
+    *) echo "Usage: sh edge/deploy.sh [--all-functions] [--allow-broad] [--plan-functions]" >&2; exit 1 ;;
   esac
 done
 
@@ -249,6 +251,7 @@ NODE
 deploy_selected_functions() {
   set -- --project "$(resolve_project_id)" --region "$(resolve_functions_region)"
   if [ "$all_functions" -eq 1 ]; then set -- "$@" --all-functions; fi
+  if [ "$allow_broad" -eq 1 ]; then set -- "$@" --allow-broad; fi
   if [ "$plan_functions" -eq 1 ]; then set -- "$@" --plan-functions; fi
   node edge/scripts/deploy-functions.cjs "$@"
 }
@@ -271,6 +274,12 @@ node edge/scripts/deploy-functions.cjs --project "$(resolve_project_id)" --regio
 check_repo "." "root"
 warn_edge_subtree_sync
 check_pnpm_package_versions
+
+# A plan that selects most Functions needs a person's agreement. Find out before
+# the build. This reads only; the deployment applies the same rule again.
+if [ "$all_functions" -eq 0 ] && [ "$allow_broad" -eq 0 ]; then
+  node edge/scripts/deploy-functions.cjs --project "$(resolve_project_id)" --region "$(resolve_functions_region)" --plan-functions --stop-if-broad
+fi
 
 pnpm run generate
 export NODE_ENV=production

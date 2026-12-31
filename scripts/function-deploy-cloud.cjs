@@ -1,6 +1,7 @@
 // Project-scoped cloud state. The constructor does no I/O; plan mode is read-only.
 const { execFileSync } = require('node:child_process')
 const { readSourceArchive } = require('./function-deploy-source.cjs')
+const { settingProblems } = require('./function-deploy-settings.cjs')
 const { REQUEST_DELAYS, duration, sleep } = require('./function-deploy-retry.cjs')
 
 class CloudApiError extends Error {
@@ -186,6 +187,8 @@ class DeployCloud {
   async assertHealthy(item, remote) {
     if (!remote || remote.state !== 'ACTIVE') throw new Error(`${item.name} is not ACTIVE after deployment`)
     if (item.platform !== 'gcfv2') return
+    const settings = settingProblems(item.endpoint, remote)
+    if (settings.length) throw new Error(`${item.name} is running with different settings: ${settings.join('; ')}`)
     const service = remote.serviceConfig?.service
     if (!service?.startsWith(`projects/${this.projectId}/locations/${item.region}/services/`)) throw new Error(`No matching Cloud Run service for ${item.name}`)
     const ready = await this.request(`https://run.googleapis.com/v2/${service}`)
@@ -195,6 +198,13 @@ class DeployCloud {
     const revision = remote.serviceConfig?.revision
     if (revision && ready.latestReadyRevision.split('/').pop() !== revision.split('/').pop())
       throw new Error(`${item.name} is serving a revision that this version of the Function did not create`)
+    // Ready does not mean used: requests can still go to an older revision.
+    if (ready.reconciling || (ready.observedGeneration && String(ready.observedGeneration) !== String(ready.generation)))
+      throw new Error(`${item.name} is still being updated`)
+    const newest = ready.latestReadyRevision.split('/').pop()
+    const traffic = (ready.trafficStatuses || []).filter(target => target.percent > 0)
+    const served = traffic.filter(target => target.revision?.split('/').pop() === newest).reduce((sum, target) => sum + target.percent, 0)
+    if (served !== 100) throw new Error(`${item.name} sends ${served}% of its requests to the new revision instead of 100%`)
   }
   async ensureInvoker(item, remote, log = console.log) {
     const gen2 = item.platform === 'gcfv2'

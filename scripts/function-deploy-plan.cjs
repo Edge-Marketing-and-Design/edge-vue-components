@@ -175,7 +175,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
     environment,
   }
   const fullFiles = allFiles.filter(file => !/(?:^|\/)(?:tests?|__tests__)(?:\/|$)/.test(path.relative(sourceDir, file)))
-  const trace = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true, spreadExports: true, scopedRequires: true })
+  const trace = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true, spreadExports: true, scopedRequires: true, scopedValues: true })
   const traceV8 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true, scopedTriggers: true })
   const traceV7 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets, scopedRuntime: true })
   const traceV5 = createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, runtimeAssets })
@@ -247,6 +247,7 @@ function buildInventory(root, endpoints, env = process.env, { formats = SUPPORTE
         name, region, platform: endpoint.platform,
         callable: !!endpoint.callableTrigger,
         eventTrigger: endpoint.eventTrigger || null,
+        endpoint,
         fingerprint: formats.includes(VERSION) ? digest(stable({ common, files: handlerFiles, endpoint })) : undefined,
         handlerV8Fingerprint: graphV8 ? digest(stable({ common: { version: 8, configuration, inputs: inputSummaryV8 }, files: legacyUncertain ? hashFiles(fullFiles) : graphV8.pieces, endpoint })) : undefined,
         handlerV7Fingerprint: formats.includes(7) ? digest(stable({ common: { version: 7, configuration, inputs: inputSummaryV7 }, files: legacyUncertain ? hashFiles(fullFiles) : graphV7?.pieces, endpoint })) : undefined,

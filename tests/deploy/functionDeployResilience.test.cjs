@@ -328,3 +328,98 @@ test('stopping during the first state read releases the lock', async () => {
   assert.match(output, /RELEASED[\s\S]*STOPPED Deployment interrupted/)
   assert.doesNotMatch(output, /DEPLOYED/)
 })
+
+// Verification of what is live, after the second deployment review.
+const { settingProblems } = require('../../scripts/function-deploy-settings.cjs')
+const service = 'projects/test-project/locations/us-central1/services/f0'
+const liveFunction = config => ({ name: 'projects/test-project/locations/us-central1/functions/f0', state: 'ACTIVE', buildConfig: { entryPoint: 'f0' }, serviceConfig: { service, revision: 'f0-2', timeoutSeconds: 60, availableMemory: '256Mi', availableCpu: '1', maxInstanceRequestConcurrency: 80, ingressSettings: 'ALLOW_ALL', ...config } })
+const declared = { platform: 'gcfv2', entryPoint: 'f0', timeoutSeconds: 60, availableMemoryMb: null, concurrency: null, minInstances: null, maxInstances: null, ingressSettings: null, vpc: null, serviceAccountEmail: null }
+test('a ready revision that does not receive all requests is not healthy', async () => {
+  const check = (changes, function_ = liveFunction()) => api([{ body: { terminalCondition: { state: 'CONDITION_SUCCEEDED' }, latestCreatedRevision: `${service}/revisions/f0-2`, latestReadyRevision: `${service}/revisions/f0-2`,
+    generation: '4', observedGeneration: '4', trafficStatuses: [{ revision: 'f0-2', percent: 100 }], ...changes } }]).cloud.assertHealthy({ name: 'f0', region: 'us-central1', platform: 'gcfv2', endpoint: declared }, function_)
+  await check()
+  await assert.rejects(check({ trafficStatuses: [{ revision: 'f0-1', percent: 100 }] }), /sends 0% of its requests/)
+  await assert.rejects(check({ trafficStatuses: [{ revision: 'f0-1', percent: 10 }, { revision: 'f0-2', percent: 90 }] }), /90%/)
+  await assert.rejects(check({ trafficStatuses: undefined }), /sends 0%/)
+  await assert.rejects(check({ observedGeneration: '3' }), /still being updated/)
+  await assert.rejects(check({}, liveFunction({ timeoutSeconds: 5 })), /timeout is 5 instead of 60/)
+})
+test('live settings are compared the way the CLI applies them', () => {
+  const problems = (endpoint, config, extra) => settingProblems({ ...declared, ...endpoint }, { ...liveFunction(config), ...extra })
+  assert.deepEqual(problems(), [])
+  assert.deepEqual(problems({ timeoutSeconds: undefined }, { timeoutSeconds: 540 }), [])
+  assert.deepEqual(problems({ availableMemoryMb: 2048 }, { availableMemory: '2Gi' }), [])
+  assert.deepEqual(problems({ availableMemoryMb: 1024 }, { availableMemory: '1024Mi' }), [])
+  for (const [endpoint, config] of [[{ availableMemoryMb: 2048 }, {}], [{ timeoutSeconds: null }, { timeoutSeconds: 540 }], [{ cpu: 2 }, {}], [{ concurrency: 1 }, {}], [{ maxInstances: 1 }, {}], [{ minInstances: 1 }, {}],
+    [{}, { minInstanceCount: 2 }], [{}, { ingressSettings: 'ALLOW_INTERNAL_ONLY' }], [{}, { vpcConnector: 'x/other' }], [{ secretEnvironmentVariables: [{ key: 'A' }] }, {}], [{ entryPoint: 'other' }, {}]])
+    assert.equal(problems(endpoint, config).length, 1, JSON.stringify([endpoint, config]))
+  const eventTrigger = { eventType: 'written', retry: true, eventFilters: { topic: 'jobs' }, eventFilterPathPatterns: { document: 'a/{id}' } }
+  const live = { eventType: 'written', retryPolicy: 'RETRY_POLICY_RETRY', pubsubTopic: 'projects/p/topics/jobs', eventFilters: [{ attribute: 'database', value: '(default)' }, { attribute: 'document', value: 'a/{id}', operator: 'match-path-pattern' }] }
+  assert.deepEqual(problems({ eventTrigger }, {}, { eventTrigger: live }), [])
+  for (const change of [{ retryPolicy: 'RETRY_POLICY_DO_NOT_RETRY' }, { pubsubTopic: 'projects/p/topics/other' }, { eventFilters: [] }]) assert.equal(problems({ eventTrigger }, {}, { eventTrigger: { ...live, ...change } }).length, 1)
+  assert.equal(problems({ eventTrigger }).length, 1)
+})
+test('a Function replaced after its batch fails the release and stays pending', async () => {
+  const s = server(11)
+  let theirs = false
+  let runs = 0
+  await assert.rejects(s.run({ proveSource: async (item) => { if (item.name === 'f0' && theirs) throw new DifferentSourceError('the server is running different source (cms.js)'); return { sha256: 'ours' } },
+    runBatch: async (args) => { s.deploy(names(args)); if (++runs === 2) { theirs = true; s.deploy(['f0']) } } }), /not complete\. 1 Function\(s\).*us-central1\/f0 \(the server is running different source/)
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, ['f0'])
+  assert.equal(Object.keys(s.saved.state.functions).length, 11)
+})
+test('a skipped Function changing during the run also fails the release', async () => {
+  const s = server(3)
+  await s.run({ runBatch: async (args) => { s.deploy(names(args)) } })
+  s.inventory['us-central1/f1'].fingerprint = 'edited'
+  await assert.rejects(s.run({ runBatch: async (args) => { assert.deepEqual(names(args), ['f1']); s.deploy(['f1', 'f2']) } }), /us-central1\/f2 \(another deployment changed it during this run\)/)
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, ['f2'])
+})
+test('traffic moved without a new version is selected again next time', async () => {
+  const s = server(2)
+  let runs = 0
+  await assert.rejects(s.run({ runBatch: async (args) => { runs++; s.deploy(names(args)); let checks = 0; s.cloud.assertHealthy = async (item) => { if (item.name === 'f1' && ++checks > 1) throw new Error('f1 sends 0% of its requests') } } }), /sends 0%/)
+  s.cloud.assertHealthy = async () => {}
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, ['f1'])
+  await s.run({ runBatch: async (args) => { s.deploy(names(args)) } })
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, [])
+})
+test('our own version that settles late is recorded instead of failing', async () => {
+  const s = server(11)
+  let runs = 0
+  await s.run({ proveSource: async () => ({ sha256: 'ours' }), runBatch: async (args) => { s.deploy(names(args)); if (++runs === 2) s.deploy(['f0']) } })
+  assert.deepEqual((await s.run({ planOnly: true })).selectedNames, [])
+})
+test('a broad plan stops before any write unless it is allowed', async () => {
+  const s = server(30)
+  let runs = 0
+  const runBatch = async (args) => { runs++; s.deploy(names(args)) }
+  await assert.rejects(s.run({ allowBroad: false, runBatch }), /30 of 30 Functions.*--allow-broad/)
+  assert.equal(runs, 0)
+  assert.equal(s.saved.state, null)
+  assert.ok(s.logs.some(line => line.includes('30 Functions: no successful checkpoint')))
+  await s.run({ allowBroad: true, runBatch })
+  s.inventory['us-central1/f0'].fingerprint = 'edited'
+  await s.run({ allowBroad: false, runBatch })
+  assert.equal(runs, 4)
+})
+for (const [when, expected] of [['listing', /^LISTING\n[\s\S]*RELEASED\n[\s\S]*STOPPED Deployment interrupted/], ['releasing', /RELEASING\n[\s\S]*RELEASED\n[\s\S]*STOPPED/]]) test(`stopping while ${when} starts nothing and still releases the lock`, async () => {
+  const program = `
+    const { deployFunctions } = require(${JSON.stringify(path.resolve(__dirname, '../../scripts/deploy-functions.cjs'))})
+    const later = ms => new Promise(resolve => setTimeout(resolve, ms))
+    let lists = 0, version = 1
+    const when = ${JSON.stringify(when)}
+    const cloud = { ensureBucket: async () => true, acquireLock: async () => '7', readState: async () => ({ state: null, generation: '0' }), writeState: async () => '1', assertHealthy: async () => {}, ensureInvoker: async () => {},
+      releaseLock: async () => { if (when === 'releasing') { console.log('RELEASING'); await later(1200) } console.log('RELEASED') },
+      listFunctions: async () => { if (++lists === 2 && when === 'listing') { console.log('LISTING'); await later(1200) } return { 'us-central1/f0': { state: 'ACTIVE', updateTime: 'v' + version } } } }
+    deployFunctions({ root: '/', projectId: 'test-project', cloud, pause: async () => {}, runBatch: async () => { version++; console.log('DEPLOYED') }, log: () => {}, inventory: { 'us-central1/f0': { name: 'f0', region: 'us-central1', fingerprint: 'x' } } })
+      .then(() => console.log('SUCCEEDED')).catch((error) => { console.log('STOPPED ' + error.message); process.exitCode = 1 })`
+  const child = spawn(process.execPath, ['-e', program])
+  let output = '', errors = ''
+  child.stderr.on('data', (text) => { errors += text })
+  child.stdout.on('data', (text) => { output += text; if (/LISTING|RELEASING/.test(output) && !child.killed) { child.kill('SIGTERM'); setTimeout(() => child.kill('SIGINT'), 200) } })
+  assert.equal(await new Promise(resolve => child.once('close', resolve)), 1, output + errors)
+  assert.match(output, expected)
+  if (when === 'listing') assert.doesNotMatch(output, /DEPLOYED/)
+  assert.doesNotMatch(output, /SUCCEEDED/)
+})

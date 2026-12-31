@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { analyze } = require('eslint-scope')
 const { isBuiltin } = require('node:module')
+const { createValueProver } = require('./function-deploy-values.cjs')
 
 const property = node => node?.computed ? (typeof node.property?.value === 'string' ? node.property.value : null) : node?.property?.name
 const required = node => node?.type === 'CallExpression' && node.callee?.name === 'require' && typeof node.arguments[0]?.value === 'string' ? node.arguments[0].value : null
@@ -14,8 +15,9 @@ const exportName = (node) => {
 }
 const moduleExport = node => node?.object?.name === 'module' && property(node) === 'exports'
 
-function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV3 = false, legacyV4 = false, scopedRuntime = false, scopedTriggers = false, spreadExports = false, scopedRequires = false, runtimeAssets = new Map() }) {
+function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, env, environmentNames, legacyV3 = false, legacyV4 = false, scopedRuntime = false, scopedTriggers = false, spreadExports = false, scopedRequires = false, scopedValues = false, runtimeAssets = new Map() }) {
   const modules = new Map()
+  const values = createValueProver({ inspect, resolve })
   function inspect(file) {
     if (modules.has(file)) return modules.get(file)
     const ast = asts.get(file)
@@ -131,7 +133,8 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
         info.exports.set('default', statement.declaration)
       } else if (statement.type === 'ExportAllDeclaration') {
         info.ambiguous = true
-      } else if (!['VariableDeclaration', 'FunctionDeclaration', 'ImportDeclaration', 'EmptyStatement'].includes(statement.type)) {
+      } else if (!['VariableDeclaration', 'FunctionDeclaration', 'ImportDeclaration', 'EmptyStatement'].includes(statement.type)
+        && !(scopedValues && values.declarationOnly(statement, info))) {
         info.init.push(statement)
         info.execution.push([statement.start, `statement:${digest(info.source.slice(statement.start, statement.end))}`])
       }
@@ -248,6 +251,7 @@ function createHandlerTracer({ root, asts, resolve, closure, hashFiles, digest, 
   const checkingPureCalls = new Set()
   function pureInitializer(node, info) {
     if (!node) return true
+    if (scopedValues && values.provenValue(node, info)) return true
     if (triggerRegistration(node, info)) return true
     if (['FunctionExpression', 'ArrowFunctionExpression', 'Literal', 'Identifier'].includes(node.type)) return true
     // Import starts module initialization, which initialize()/hasStartupWork()

@@ -148,3 +148,34 @@ test('a require inside a function that names its exports follows only those', (t
   assert.deepEqual(changed(before, prints(1, 2)), ['a-member', 'a-whole'])
   assert.deepEqual(changed(before, prints(1, 1, 'startServer(); ')), ['a-member', 'a-named', 'a-whole'])
 })
+test('startup constants follow their users; anything that could act stays shared', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-values-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(root, 'functions'))
+  const write = (file, content) => fs.writeFileSync(path.join(root, 'functions', file), content)
+  write('package.json', '{}')
+  write('index.js', "exports.a = require('./a')")
+  write('lists.js', "const STATES = [{ name: 'a', title: 'b' }]; module.exports = { STATES }")
+  const endpoints = Object.fromEntries(['uses', 'other'].map(name => [`a-${name}`, { entryPoint: `a.${name}`, region: ['us-central1'], platform: 'gcfv2' }]))
+  const prints = (value, before = '') => {
+    write('a.js', `const { STATES } = require('./lists'); const start = 2; ${before}\n${/^class/.test(value) ? value : `const VALUE = ${value}`}\nexports.uses = onCall(() => VALUE); exports.other = onCall(() => 1)`)
+    return Object.fromEntries(Object.values(buildInventory(root, endpoints, {}, { formats: [9] }).inventory).map(item => [item.name, item.fingerprint]))
+  }
+  const changed = (one, two, before) => { const a = prints(one, before), b = prints(two, before); return Object.keys(a).filter(name => a[name] !== b[name]).sort() }
+  for (const [one, two] of [
+    ['Math.max(1, Number(process.env.LIMIT || 20) || 20)', 'Math.max(1, Number(process.env.LIMIT || 21) || 21)'],
+    ["JSON.stringify({ a: 'x', b: { c: [1] } })", "JSON.stringify({ /* note */ a: 'x', b: { c: [1] } })"],
+    ["String(process.env.A || '').trim().replace(/x$/, '')", "String(process.env.A || 'b').trim().replace(/x$/, '')"],
+    ["(process.env.A || 'a|b').split('|').map(s => s.trim()).filter(Boolean)", "(process.env.A || 'a|c').split('|').map(s => s.trim()).filter(Boolean)"],
+    ['Object.fromEntries(STATES.map(state => [state.name, state.title]))', 'Object.fromEntries(STATES.map(state => [state.title, state.name]))'],
+    ['Number.isFinite(start) && start >= 1 ? Math.floor(start) : 64', 'Number.isFinite(start) && start >= 1 ? Math.floor(start) : 65'],
+    ['class VALUE extends Error {}', 'class VALUE extends Error { a() {} }'],
+  ]) assert.deepEqual(changed(one, two), ['a-uses'], one)
+  for (const [one, two, before] of [
+    ['register(1)', 'register(2)'], ['String(register(1))', 'String(register(2))'],
+    ['Math.max(1, 2)', 'Math.max(1, 3)', 'const Math = custom;'], ['JSON.stringify({ toJSON() { act(1) } })', 'JSON.stringify({ toJSON() { act(2) } })'],
+    ['JSON.stringify({ get a() { return act(1) } })', 'JSON.stringify({ get a() { return act(2) } })'], ["['a'].map(item => act(item, 1))", "['a'].map(item => act(item, 2))"],
+    ['(start = 3)', '(start = 4)'],
+    ['class VALUE { static a = act(1) }', 'class VALUE { static a = act(2) }'], ['class VALUE extends mixin(1) {}', 'class VALUE extends mixin(2) {}'], ['class VALUE { static { act(1) } }', 'class VALUE { static { act(2) } }'],
+  ]) assert.deepEqual(changed(one, two, before), ['a-other', 'a-uses'], one)
+})

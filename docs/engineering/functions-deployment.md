@@ -47,8 +47,14 @@ their IAM stage once a baseline exists.
 ```sh
 sh edge/deploy.sh                     # Normal deployment, affected Functions only
 sh edge/deploy.sh --plan-functions    # Read-only selection, no build or deployment
+sh edge/deploy.sh --allow-broad       # Accept a plan that selects most Functions
 sh edge/deploy.sh --all-functions     # Force all Functions, then normal other stages
 ```
+
+If a plan selects more than half of a Hub with over 20 Functions, the deployment
+stops before the build and lists the widest reasons. Read them. If they are
+expected, rerun with `--allow-broad`; otherwise fix the cause. `--all-functions`
+already states that intent.
 
 Before normal deployment work, `edge/deploy.sh` reads the shared deployment lock.
 If present, it exits with the owning machine and start time, before Git fetches,
@@ -71,6 +77,11 @@ exports, including destructured imports, namespace members and reexports.
 For example, editing `verifyHistoryIdentity` selects `cms-trackHistory`, rather
 than every function exported by `cms.js`. A shared helper selects all of its
 consumers. Lexical scope distinguishes callback parameters from imported names.
+A top-level constant that is proven to only compute a value from literals,
+`process.env`, other proven constants and side-effect-free built-ins (for example
+`Math.max(1, Number(process.env.LIMIT || 20))` or `JSON.stringify({ ... })`)
+belongs to the handlers that use it. So do error classes without static parts.
+Anything not proven counts as startup work for every Function that loads the file.
 Module initialization and its execution order are included because requiring a
 module executes top-level work, even when an imported binding is unused.
 Pure helper imports do not add a global startup dependency. Startup `import()`
@@ -205,12 +216,19 @@ its log says what it is waiting for.
   A Function from a failed batch is saved only if the CLI also reported it
   successful.
 - **Proof of what shipped:** a Function is saved only when its version on the
-  server is new since just before the batch and has settled, the revision being
-  served is the one that version created, and the server's immutable source
-  archive holds this checkout's production files and settings. If another
+  server is new since just before the batch and has settled, the revision that
+  version created receives 100% of requests, the live settings (timeout, memory,
+  CPU, concurrency, instances, access, secret names and event trigger) match the
+  declared ones, and the server's immutable source archive holds this checkout's
+  production files. Scheduler timings and values of variables set outside the
+  source are not compared. If another
   deployment replaced it, or its version never changed, it stays pending and the
   run says why. The other Functions in the batch are still saved. Each checkpoint
   records the source archive, revision and commit.
+- **Final check:** after the last batch, every Function in the Hub is checked again,
+  including the ones this run skipped. If another deployment changed one, or its
+  traffic or settings no longer match, the run fails before Hosting, names it and
+  leaves only it pending. Verified work stays saved.
 - **Sign-in:** gcloud and the Firebase CLI sign in separately. Both are checked
   before the build. A new gcloud token is requested before each batch, and a
   rejected one is replaced once. If either is signed out, the run stops and names
@@ -220,7 +238,8 @@ its log says what it is waiting for.
   every minute.
 - **Stopping:** at any point after the lock is taken, Ctrl-C, a closed terminal or
   a normal kill ends the current step and releases the lock. During source
-  analysis this can take a minute. If the lock cannot be released, the original error is
+  analysis this can take a minute. Repeating the
+  interrupt does not cut the lock's release short. If the lock cannot be released, the original error is
   still shown, followed by the exact command that removes that lock.
 
 ### Shared deployment state contract
